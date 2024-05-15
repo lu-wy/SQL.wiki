@@ -20,5 +20,6 @@ BEGIN
     SET @Statement = LEFT(@SQL, 4000);
     SET @SQL = STUFF(@SQL, 1, 4000, '');
 
+    PRINT 'Executing: ' + @Statement;
     EXEC sp_executesql @Statement;
 END;
