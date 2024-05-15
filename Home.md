@@ -1,25 +1,46 @@
-DECLARE @SearchValue NVARCHAR(100) = 'w22222222d';
-DECLARE @DatabaseName NVARCHAR(100) = 'NazwaTwojejBazyDanych';
-DECLARE @SQL NVARCHAR(MAX) = '';
+DECLARE @SearchTerm NVARCHAR(100) = 'abcdef';
+DECLARE @TableName NVARCHAR(128), @ColumnName NVARCHAR(128), @SchemaName NVARCHAR(128), @SQL NVARCHAR(MAX);
 
-SELECT @SQL += 
-    CONCAT(
-        'SELECT ''', t.name, ''' AS TableName, ''', c.name, ''' AS ColumnName, * FROM [', t.name, '] WHERE [', c.name, '] LIKE ''%', @SearchValue, '%'';'
-    )
-FROM sys.tables t
-INNER JOIN sys.columns c ON t.object_id = c.object_id
-WHERE EXISTS (
-    SELECT 1 
-    FROM sys.databases 
-    WHERE name = @DatabaseName
-);
+DECLARE table_cursor CURSOR FOR
+SELECT 
+    QUOTENAME(SCHEMA_NAME(schema_id)) AS SchemaName,
+    QUOTENAME(name) AS TableName
+FROM 
+    sys.tables;
 
-WHILE LEN(@SQL) > 0
+OPEN table_cursor;
+FETCH NEXT FROM table_cursor INTO @SchemaName, @TableName;
+
+WHILE @@FETCH_STATUS = 0
 BEGIN
-    DECLARE @Statement NVARCHAR(MAX);
-    SET @Statement = LEFT(@SQL, 4000);
-    SET @SQL = STUFF(@SQL, 1, 4000, '');
+    DECLARE column_cursor CURSOR FOR
+    SELECT 
+        QUOTENAME(name) AS ColumnName
+    FROM 
+        sys.columns
+    WHERE 
+        object_id = OBJECT_ID(@SchemaName + '.' + @TableName);
 
-    PRINT 'Executing: ' + @Statement;
-    EXEC sp_executesql @Statement;
-END;
+    OPEN column_cursor;
+    FETCH NEXT FROM column_cursor INTO @ColumnName;
+
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @SQL = 'IF EXISTS (SELECT * FROM ' + @SchemaName + '.' + @TableName + ' WHERE ' + @ColumnName + ' = @SearchTerm)
+                    BEGIN
+                        PRINT ''Found in ' + @SchemaName + '.' + @TableName + '.' + @ColumnName + ''';
+                    END';
+
+        EXEC sp_executesql @SQL, N'@SearchTerm NVARCHAR(100)', @SearchTerm;
+
+        FETCH NEXT FROM column_cursor INTO @ColumnName;
+    END
+
+    CLOSE column_cursor;
+    DEALLOCATE column_cursor;
+
+    FETCH NEXT FROM table_cursor INTO @SchemaName, @TableName;
+END
+
+CLOSE table_cursor;
+DEALLOCATE table_cursor;
