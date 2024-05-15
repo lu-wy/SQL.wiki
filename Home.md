@@ -1,50 +1,42 @@
-DECLARE @SearchTerm NVARCHAR(100) = 'abcdef';
-DECLARE @DatabaseName NVARCHAR(128) = 'NazwaTwojejBazy'; -- Tutaj wpisz nazwę swojej bazy danych
-DECLARE @TableName NVARCHAR(128), @ColumnName NVARCHAR(128), @SchemaName NVARCHAR(128), @SQL NVARCHAR(MAX);
+DECLARE @DatabaseName NVARCHAR(100) = 'TwojaBazaDanych'
+DECLARE @SearchValue NVARCHAR(100) = 'abcdef'
+DECLARE @TableName NVARCHAR(100)
+DECLARE @ColumnName NVARCHAR(100)
+DECLARE @SchemaName NVARCHAR(100)
+DECLARE @SQL NVARCHAR(MAX)
 
-DECLARE table_cursor CURSOR FOR
-SELECT 
-    QUOTENAME(SCHEMA_NAME(schema_id)) AS SchemaName,
-    QUOTENAME(name) AS TableName
-FROM 
-    sys.tables
-WHERE
-    OBJECT_ID = (SELECT db_id(@DatabaseName));
+DECLARE TableCursor CURSOR FOR
+    SELECT 
+        '[' + s.name + '].[' + t.name + ']' AS TableName,
+        '[' + c.name + ']' AS ColumnName,
+        '[' + s.name + ']' AS SchemaName
+    FROM 
+        sys.tables t
+    INNER JOIN 
+        sys.columns c ON t.object_id = c.object_id
+    INNER JOIN 
+        sys.schemas s ON t.schema_id = s.schema_id
+    WHERE 
+        c.system_type_id IN (167, 175, 231, 239) -- String types
+        AND s.name <> 'sys' -- Exclude system schemas
 
-OPEN table_cursor;
-FETCH NEXT FROM table_cursor INTO @SchemaName, @TableName;
+OPEN TableCursor
+
+FETCH NEXT FROM TableCursor INTO @TableName, @ColumnName, @SchemaName
 
 WHILE @@FETCH_STATUS = 0
 BEGIN
-    DECLARE column_cursor CURSOR FOR
-    SELECT 
-        QUOTENAME(name) AS ColumnName
-    FROM 
-        sys.columns
-    WHERE 
-        object_id = OBJECT_ID(@SchemaName + '.' + @TableName)
-        AND system_type_id IN (35, 99, 167, 175, 231, 239); -- Typy danych tekstowych
+    SET @SQL = 'SELECT TOP 1 @ColumnValue = ' + @ColumnName + ' FROM ' + @SchemaName + '.' + @TableName + ' WHERE ' + @ColumnName + ' = ''' + @SearchValue + ''''
+    DECLARE @ColumnValue NVARCHAR(MAX)
+    EXEC sp_executesql @SQL, N'@ColumnValue NVARCHAR(MAX) OUTPUT', @ColumnValue OUTPUT
 
-    OPEN column_cursor;
-    FETCH NEXT FROM column_cursor INTO @ColumnName;
-
-    WHILE @@FETCH_STATUS = 0
+    IF @ColumnValue IS NOT NULL
     BEGIN
-        SET @SQL = 'IF EXISTS (SELECT * FROM ' + @SchemaName + '.' + @TableName + ' WHERE ' + @ColumnName + ' LIKE @SearchTerm)
-                    BEGIN
-                        PRINT ''Found in ' + @SchemaName + '.' + @TableName + '.' + @ColumnName + ''';
-                    END';
-
-        EXEC sp_executesql @SQL, N'@SearchTerm NVARCHAR(100)', @SearchTerm;
-
-        FETCH NEXT FROM column_cursor INTO @ColumnName;
+        PRINT 'Wartość ''abcdef'' została znaleziona w tabeli ' + @SchemaName + '.' + @TableName + ', kolumnie ' + @ColumnName
     END
 
-    CLOSE column_cursor;
-    DEALLOCATE column_cursor;
-
-    FETCH NEXT FROM table_cursor INTO @SchemaName, @TableName;
+    FETCH NEXT FROM TableCursor INTO @TableName, @ColumnName, @SchemaName
 END
 
-CLOSE table_cursor;
-DEALLOCATE table_cursor;
+CLOSE TableCursor
+DEALLOCATE TableCursor
