@@ -1,4 +1,5 @@
 DECLARE @SearchTerm NVARCHAR(100) = 'abcdef';
+DECLARE @DatabaseName NVARCHAR(128) = 'NazwaTwojejBazy'; -- Tutaj wpisz nazwę swojej bazy danych
 DECLARE @TableName NVARCHAR(128), @ColumnName NVARCHAR(128), @SchemaName NVARCHAR(128), @SQL NVARCHAR(MAX);
 
 DECLARE table_cursor CURSOR FOR
@@ -6,7 +7,9 @@ SELECT
     QUOTENAME(SCHEMA_NAME(schema_id)) AS SchemaName,
     QUOTENAME(name) AS TableName
 FROM 
-    sys.tables;
+    sys.tables
+WHERE
+    OBJECT_ID = (SELECT db_id(@DatabaseName));
 
 OPEN table_cursor;
 FETCH NEXT FROM table_cursor INTO @SchemaName, @TableName;
