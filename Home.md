@@ -1596,3 +1596,57 @@ Monitoruj wydajność: Regularnie sprawdzaj, jak cache wpływa na wydajność ap
 Zabezpiecz przed przestarzałymi danymi: Upewnij się, że dane w cache'u są aktualne, na przykład przez używanie mechanizmów invalidacji cache'a.
 
 Implementacja cache'owania jest kluczowym elementem optymalizacji wydajności aplikacji, szczególnie w przypadku dużych ilości danych i częstych operacji odczytu. Dzięki temu możesz znacząco zmniejszyć czas odpowiedzi aplikacji oraz obciążenie bazy danych, co przekłada się na lepsze wrażenia użytkownika i efektywniejsze zarządzanie zasobami systemu.
+
+____
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using YourNamespace.Data; // Załóżmy, że DbContext znajduje się w folderze Data
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Konfiguracja plików konfiguracyjnych (appsettings.json, etc.)
+builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+
+// Dodanie DbContext
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+{
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"));
+});
+
+// Dodanie kontrolerów i innych usług
+builder.Services.AddControllersWithViews();
+
+var app = builder.Build();
+
+// Obsługa żądań HTTP
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+}
+else
+{
+    // Obsługa błędów w produkcji
+    app.UseExceptionHandler("/Home/Error");
+    app.UseHsts();
+}
+
+// Dodanie routingu i obsługa statycznych plików
+app.UseHttpsRedirection();
+app.UseStaticFiles();
+
+// Dodanie kontrolerów do obsługi żądań HTTP
+app.UseRouting();
+
+// Dodanie autoryzacji i autentykacji
+app.UseAuthorization();
+
+// Dodanie obsługi endpointów
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Home}/{action=Index}/{id?}");
+
+app.Run();
