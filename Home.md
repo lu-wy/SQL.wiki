@@ -7,14 +7,13 @@
     },
     "Console": {
       "IncludeScopes": true
-    },
-    "File": {
-      "Path": "Logs/",
-      "IncludeScopes": true
     }
   },
+  "AllowedHosts": "*",
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=your_server;Database=your_db;User Id=your_user;Password=your_password;"
+  },
   "Serilog": {
-    "Using": [ "Serilog.Sinks.Console", "Serilog.Sinks.File" ],
     "MinimumLevel": {
       "Default": "Information",
       "Override": {
@@ -29,14 +28,21 @@
       {
         "Name": "File",
         "Args": {
-          "path": "Logs/logs.txt",
-          "rollingInterval": "Day"
+          "path": "logs/log.txt",
+          "rollingInterval": "Day",
+          "outputTemplate": "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}"
         }
       }
     ],
-    "Enrich": [ "FromLogContext" ],
-    "Properties": {
-      "Application": "SampleApp"
-    }
+    "Enrich": [ "FromLogContext", "WithMachineName", "WithThreadId" ]
   }
 }
+
+
+
+// Konfiguracja Seriloga z pliku konfiguracyjnego
+Log.Logger = new LoggerConfiguration()
+    .ReadFrom.Configuration(builder.Configuration)
+    .CreateLogger();
+
+builder.Host.UseSerilog();
