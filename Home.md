@@ -1,8 +1,4 @@
 {
-  "AllowedHosts": "*",
-  "ConnectionStrings": {
-    "DefaultConnection": "Server=myServerAddress;Database=myDataBase;User=myUsername;Password=myPassword;"
-  },
   "Logging": {
     "LogLevel": {
       "Default": "Information",
@@ -13,15 +9,34 @@
       "IncludeScopes": true
     },
     "File": {
-      "Path": "logs/",
+      "Path": "Logs/",
       "IncludeScopes": true
+    }
+  },
+  "Serilog": {
+    "Using": [ "Serilog.Sinks.Console", "Serilog.Sinks.File" ],
+    "MinimumLevel": {
+      "Default": "Information",
+      "Override": {
+        "Microsoft": "Warning",
+        "System": "Error"
+      }
     },
-    "EventLog": {
-      "LogLevel": {
-        "Default": "Information"
+    "WriteTo": [
+      {
+        "Name": "Console"
       },
-      "LogName": "Application",
-      "SourceName": "MyApp"
+      {
+        "Name": "File",
+        "Args": {
+          "path": "Logs/logs.txt",
+          "rollingInterval": "Day"
+        }
+      }
+    ],
+    "Enrich": [ "FromLogContext" ],
+    "Properties": {
+      "Application": "SampleApp"
     }
   }
 }
