@@ -1,28 +1,33 @@
 public class EntitiesConfigurations
 {
-    public class DefEntityConfiguration : IEntityConfiguration
+    public class IEntityConfigurationBase : IEntityConfiguration
     {
-        public List<string> EntityNames => new List<string> { "DEF" };
-
-        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+        public virtual List<string> IgnoredProperties => new List<string>();
+        public virtual List<string> EntityNames => new List<string>();
     }
 
-    public class GhiEntityConfiguration : IEntityConfiguration
+    public class IgnoreAll : IEntityConfigurationBase
     {
-        public List<string> EntityNames => new List<string> { "GHI" };
-
-        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+        public override List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
     }
 
-    public class VvvEntityConfiguration : IEntityConfiguration
+    public class DefEntityConfiguration : IgnoreAll
     {
-        public List<string> EntityNames => new List<string> { "VVV" };
+        public override List<string> EntityNames => new List<string> { "DEF" };
+    }
 
-        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+    public class GhiEntityConfiguration : IgnoreAll
+    {
+        public override List<string> EntityNames => new List<string> { "GHI" };
+    }
+
+    public class VvvEntityConfiguration : IgnoreAll
+    {
+        public override List<string> EntityNames => new List<string> { "VVV" };
     }
 }
-Użycie w ModelConfigurator
-Następnie w ModelConfigurator możemy korzystać z tych klas konfiguracyjnych bez potrzeby dodatkowej fabryki. Przykładowo:
+Zaktualizowany ModelConfigurator
+Teraz możemy zaktualizować ModelConfigurator, aby korzystał z tej struktury dziedziczenia, aby automatycznie uwzględnić odpowiednie właściwości ignorowane dla poszczególnych konfiguracji:
 
 csharp
 Copy code
@@ -34,6 +39,7 @@ public class ModelConfigurator : IModelConfigurator
     {
         _entityConfigurations = new List<IEntityConfiguration>
         {
+            new EntitiesConfigurations.IgnoreAll(),
             new EntitiesConfigurations.DefEntityConfiguration(),
             new EntitiesConfigurations.GhiEntityConfiguration(),
             new EntitiesConfigurations.VvvEntityConfiguration()
@@ -43,14 +49,22 @@ public class ModelConfigurator : IModelConfigurator
 
     public void Configure(ModelBuilder modelBuilder)
     {
-        // Ignorowanie właściwości "ABC" dla wszystkich klas
+        // Ignorowanie właściwości zdefiniowanych w IgnoreAll dla wszystkich klas
+        var ignoredProperties = _entityConfigurations
+            .OfType<EntitiesConfigurations.IEntityConfigurationBase>()
+            .SelectMany(config => config.IgnoredProperties)
+            .Distinct();
+
         var entityTypes = typeof(MyDbContext).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract && t.GetProperty("ABC") != null);
+            .Where(t => t.IsClass && !t.IsAbstract && ignoredProperties.Any(prop => t.GetProperty(prop) != null));
 
         foreach (var entityType in entityTypes)
         {
             var entityBuilder = modelBuilder.Entity(entityType);
-            entityBuilder.Ignore("ABC");
+            foreach (var ignoredProperty in ignoredProperties)
+            {
+                entityBuilder.Ignore(ignoredProperty);
+            }
         }
 
         // Dodatkowe konfiguracje dla wybranych klas
@@ -71,130 +85,5 @@ public class ModelConfigurator : IModelConfigurator
                 }
             }
         }
-    }
-}
-
-Zaktualizowany interfejs IEntityConfiguration
-Najpierw zaktualizujmy interfejs IEntityConfiguration, aby EntityName i IgnoredProperties były typu List<string>:
-
-csharp
-Copy code
-public interface IEntityConfiguration
-{
-    List<string> EntityNames { get; }
-    List<string> IgnoredProperties { get; }
-}
-Zaktualizowane klasy konfiguracji encji
-Następnie zmodyfikujmy klasy konfiguracji encji, aby odzwierciedlały te zmiany:
-
-csharp
-Copy code
-public class DefEntityConfiguration : IEntityConfiguration
-{
-    public List<string> EntityNames => new List<string> { "DEF" };
-
-    public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
-}
-
-public class GhiEntityConfiguration : IEntityConfiguration
-{
-    public List<string> EntityNames => new List<string> { "GHI" };
-
-    public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
-}
-
-public class VvvEntityConfiguration : IEntityConfiguration
-{
-    public List<string> EntityNames => new List<string> { "VVV" };
-
-    public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
-}
-Zaktualizowany ModelConfigurator
-Na koniec zaktualizujmy ModelConfigurator, aby uwzględnił te zmiany:
-
-csharp
-Copy code
-public class ModelConfigurator : IModelConfigurator
-{
-    private readonly List<IEntityConfiguration> _entityConfigurations;
-
-    public ModelConfigurator(List<IEntityConfiguration> entityConfigurations)
-    {
-        _entityConfigurations = entityConfigurations;
-    }
-
-    public void Configure(ModelBuilder modelBuilder)
-    {
-        // Ignorowanie właściwości "ABC" dla wszystkich klas
-        var entityTypes = typeof(MyDbContext).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract && t.GetProperty("ABC") != null);
-
-        foreach (var entityType in entityTypes)
-        {
-            var entityBuilder = modelBuilder.Entity(entityType);
-            entityBuilder.Ignore("ABC");
-        }
-
-        // Dodatkowe konfiguracje dla wybranych klas
-        foreach (var entityConfiguration in _entityConfigurations)
-        {
-            foreach (var entityName in entityConfiguration.EntityNames)
-            {
-                var entityType = typeof(MyDbContext).Assembly.GetTypes()
-                    .FirstOrDefault(t => t.Name == entityName);
-
-                if (entityType != null)
-                {
-                    var entityBuilder = modelBuilder.Entity(entityType);
-                    foreach (var ignoredProperty in entityConfiguration.IgnoredProperties)
-                    {
-                        entityBuilder.Ignore(ignoredProperty);
-                    }
-                }
-            }
-        }
-    }
-}
-
-Konfiguracja i użycie
-Rejestracja konfiguracji
-Następnie musisz zarejestrować konfiguracje w aplikacji, na przykład przy użyciu Dependency Injection:
-
-csharp
-Copy code
-public void ConfigureServices(IServiceCollection services)
-{
-    // Rejestracja konfiguracji encji
-    services.AddSingleton<IEntityConfiguration, DefEntityConfiguration>();
-    services.AddSingleton<IEntityConfiguration, GhiEntityConfiguration>();
-    services.AddSingleton<IEntityConfiguration, VvvEntityConfiguration>();
-
-    services.AddScoped<IModelConfigurator, ModelConfigurator>();
-
-    // Dodatkowe konfiguracje serwisów
-    services.AddDbContext<MyDbContext>(options =>
-        options.UseSqlServer(Configuration.GetConnectionString("DefaultConnection")));
-}
-Użycie w MyDbContext
-W klasie MyDbContext możesz teraz użyć ModelConfigurator, aby zastosować konfigurację:
-
-csharp
-Copy code
-public class MyDbContext : DbContext
-{
-    private readonly IModelConfigurator _modelConfigurator;
-
-    public MyDbContext(DbContextOptions<MyDbContext> options, IModelConfigurator modelConfigurator)
-        : base(options)
-    {
-        _modelConfigurator = modelConfigurator;
-    }
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-
-        // Wywołanie metody konfiguracyjnej
-        _modelConfigurator.Configure(modelBuilder);
     }
 }
