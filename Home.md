@@ -1,3 +1,79 @@
+public class EntitiesConfigurations
+{
+    public class DefEntityConfiguration : IEntityConfiguration
+    {
+        public List<string> EntityNames => new List<string> { "DEF" };
+
+        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+    }
+
+    public class GhiEntityConfiguration : IEntityConfiguration
+    {
+        public List<string> EntityNames => new List<string> { "GHI" };
+
+        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+    }
+
+    public class VvvEntityConfiguration : IEntityConfiguration
+    {
+        public List<string> EntityNames => new List<string> { "VVV" };
+
+        public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
+    }
+}
+Użycie w ModelConfigurator
+Następnie w ModelConfigurator możemy korzystać z tych klas konfiguracyjnych bez potrzeby dodatkowej fabryki. Przykładowo:
+
+csharp
+Copy code
+public class ModelConfigurator : IModelConfigurator
+{
+    private readonly List<IEntityConfiguration> _entityConfigurations;
+
+    public ModelConfigurator()
+    {
+        _entityConfigurations = new List<IEntityConfiguration>
+        {
+            new EntitiesConfigurations.DefEntityConfiguration(),
+            new EntitiesConfigurations.GhiEntityConfiguration(),
+            new EntitiesConfigurations.VvvEntityConfiguration()
+            // Dodaj więcej konfiguracji tutaj, jeśli są potrzebne
+        };
+    }
+
+    public void Configure(ModelBuilder modelBuilder)
+    {
+        // Ignorowanie właściwości "ABC" dla wszystkich klas
+        var entityTypes = typeof(MyDbContext).Assembly.GetTypes()
+            .Where(t => t.IsClass && !t.IsAbstract && t.GetProperty("ABC") != null);
+
+        foreach (var entityType in entityTypes)
+        {
+            var entityBuilder = modelBuilder.Entity(entityType);
+            entityBuilder.Ignore("ABC");
+        }
+
+        // Dodatkowe konfiguracje dla wybranych klas
+        foreach (var entityConfiguration in _entityConfigurations)
+        {
+            foreach (var entityName in entityConfiguration.EntityNames)
+            {
+                var entityType = typeof(MyDbContext).Assembly.GetTypes()
+                    .FirstOrDefault(t => t.Name == entityName);
+
+                if (entityType != null)
+                {
+                    var entityBuilder = modelBuilder.Entity(entityType);
+                    foreach (var ignoredProperty in entityConfiguration.IgnoredProperties)
+                    {
+                        entityBuilder.Ignore(ignoredProperty);
+                    }
+                }
+            }
+        }
+    }
+}
+
 Zaktualizowany interfejs IEntityConfiguration
 Najpierw zaktualizujmy interfejs IEntityConfiguration, aby EntityName i IgnoredProperties były typu List<string>:
 
