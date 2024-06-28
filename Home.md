@@ -1,45 +1,40 @@
-Aby zmodyfikować ModelConfigurator, tak aby ignorował właściwość "ABC" dla wszystkich klas, ale dodatkowo ignorował "ABC2" dla wybranych klas (np. DEF, GHI oraz VVV), możemy rozszerzyć logikę konfiguracji. Oto jak możemy to zrealizować:
-
-Modyfikacja ModelConfigurator
-W ModelConfigurator można stworzyć elastyczną konfigurację, która ignoruje "ABC" dla wszystkich klas oraz dodatkowo ignoruje "ABC2" dla wybranych klas.
-
-Interfejs konfiguracyjny
-Najpierw zdefiniujmy interfejs, który będzie zawierał metody do konfiguracji:
+Zaktualizowany interfejs IEntityConfiguration
+Najpierw zaktualizujmy interfejs IEntityConfiguration, aby EntityName i IgnoredProperties były typu List<string>:
 
 csharp
 Copy code
 public interface IEntityConfiguration
 {
-    string EntityName { get; }
+    List<string> EntityNames { get; }
     List<string> IgnoredProperties { get; }
 }
-Przykładowa implementacja
-Poniżej przedstawiono przykładową implementację IEntityConfiguration dla klasy DEF, GHI oraz VVV, które mają ignorować właściwość ABC oraz ABC2:
+Zaktualizowane klasy konfiguracji encji
+Następnie zmodyfikujmy klasy konfiguracji encji, aby odzwierciedlały te zmiany:
 
 csharp
 Copy code
 public class DefEntityConfiguration : IEntityConfiguration
 {
-    public string EntityName => "DEF";
+    public List<string> EntityNames => new List<string> { "DEF" };
 
     public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
 }
 
 public class GhiEntityConfiguration : IEntityConfiguration
 {
-    public string EntityName => "GHI";
+    public List<string> EntityNames => new List<string> { "GHI" };
 
     public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
 }
 
 public class VvvEntityConfiguration : IEntityConfiguration
 {
-    public string EntityName => "VVV";
+    public List<string> EntityNames => new List<string> { "VVV" };
 
     public List<string> IgnoredProperties => new List<string> { "ABC", "ABC2" };
 }
-Zaktualizowana klasa ModelConfigurator
-Następnie możemy zaktualizować ModelConfigurator, aby uwzględniał te konfiguracje i ignorował odpowiednie właściwości dla poszczególnych klas encji:
+Zaktualizowany ModelConfigurator
+Na koniec zaktualizujmy ModelConfigurator, aby uwzględnił te zmiany:
 
 csharp
 Copy code
@@ -54,7 +49,7 @@ public class ModelConfigurator : IModelConfigurator
 
     public void Configure(ModelBuilder modelBuilder)
     {
-        // Ignorowanie "ABC" dla wszystkich klas
+        // Ignorowanie właściwości "ABC" dla wszystkich klas
         var entityTypes = typeof(MyDbContext).Assembly.GetTypes()
             .Where(t => t.IsClass && !t.IsAbstract && t.GetProperty("ABC") != null);
 
@@ -67,20 +62,24 @@ public class ModelConfigurator : IModelConfigurator
         // Dodatkowe konfiguracje dla wybranych klas
         foreach (var entityConfiguration in _entityConfigurations)
         {
-            var entityType = typeof(MyDbContext).Assembly.GetTypes()
-                .FirstOrDefault(t => t.Name == entityConfiguration.EntityName);
-
-            if (entityType != null)
+            foreach (var entityName in entityConfiguration.EntityNames)
             {
-                var entityBuilder = modelBuilder.Entity(entityType);
-                foreach (var ignoredProperty in entityConfiguration.IgnoredProperties)
+                var entityType = typeof(MyDbContext).Assembly.GetTypes()
+                    .FirstOrDefault(t => t.Name == entityName);
+
+                if (entityType != null)
                 {
-                    entityBuilder.Ignore(ignoredProperty);
+                    var entityBuilder = modelBuilder.Entity(entityType);
+                    foreach (var ignoredProperty in entityConfiguration.IgnoredProperties)
+                    {
+                        entityBuilder.Ignore(ignoredProperty);
+                    }
                 }
             }
         }
     }
 }
+
 Konfiguracja i użycie
 Rejestracja konfiguracji
 Następnie musisz zarejestrować konfiguracje w aplikacji, na przykład przy użyciu Dependency Injection:
@@ -123,5 +122,3 @@ public class MyDbContext : DbContext
         _modelConfigurator.Configure(modelBuilder);
     }
 }
-Podsumowanie
-Dzięki powyższym modyfikacjom możesz teraz elastycznie konfigurować, które właściwości mają być ignorowane dla wszystkich klas encji oraz dodatkowo dla wybranych klas. Dzięki temu podejściu masz możliwość definiowania indywidualnych ustawień konfiguracyjnych dla różnych klas, co zwiększa elastyczność i łatwość zarządzania konfiguracją w aplikacji.
