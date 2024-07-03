@@ -1,138 +1,42 @@
-public interface IIgnoredPropertiesConfiguration
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using System;
+using System.Collections.Concurrent;
+
+namespace MyProject.Filters
 {
-    List<string> IgnoredProperties { get; }
-}
-
-public interface IEntityConfiguration : IIgnoredPropertiesConfiguration
-{
-    List<string> EntityNames { get; }
-}
-Implementacja Klas Zagnieżdżonych w EntitiesConfigurations
-csharp
-Copy code
-public class EntitiesConfigurations
-{
-    public class IgnoreForAll : IIgnoredPropertiesConfiguration
+    public class RateLimitAttribute : ActionFilterAttribute
     {
-        public List<string> IgnoredProperties { get; } = new List<string> { "ABC", "ABC2" };
-    }
+        private static readonly ConcurrentDictionary<string, DateTime> UserRequests = new ConcurrentDictionary<string, DateTime>();
+        private readonly int _intervalInMinutes;
 
-    public class IgnoreHashColumns : IEntityConfiguration
-    {
-        public List<string> IgnoredProperties { get; } = new List<string> { "ABC", "ABC2" };
-        public List<string> EntityNames { get; } = new List<string> { "DEF", "GHI", "VVV" };
-    }
-
-    public class DefEntityConfiguration : IEntityConfiguration
-    {
-        public List<string> IgnoredProperties { get; } = new List<string> { "ABC", "ABC2" };
-        public List<string> EntityNames { get; } = new List<string> { "DEF" };
-    }
-
-    public class GhiEntityConfiguration : IEntityConfiguration
-    {
-        public List<string> IgnoredProperties { get; } = new List<string> { "ABC", "ABC2" };
-        public List<string> EntityNames { get; } = new List<string> { "GHI" };
-    }
-
-    public class VvvEntityConfiguration : IEntityConfiguration
-    {
-        public List<string> IgnoredProperties { get; } = new List<string> { "ABC", "ABC2" };
-        public List<string> EntityNames { get; } = new List<string> { "VVV" };
-    }
-}
-Aktualizacja ModelConfigurator
-Teraz zaktualizujemy ModelConfigurator, aby wykorzystywał nową strukturę:
-
-csharp
-Copy code
-public class ModelConfigurator : IModelConfigurator
-{
-    private readonly IIgnoredPropertiesConfiguration _ignoreForAllConfiguration;
-    private readonly List<IEntityConfiguration> _entityConfigurations;
-
-    public ModelConfigurator()
-    {
-        _ignoreForAllConfiguration = new EntitiesConfigurations.IgnoreForAll();
-
-        _entityConfigurations = new List<IEntityConfiguration>
+        public RateLimitAttribute(int intervalInMinutes)
         {
-            new EntitiesConfigurations.DefEntityConfiguration(),
-            new EntitiesConfigurations.GhiEntityConfiguration(),
-            new EntitiesConfigurations.VvvEntityConfiguration()
-            // Dodaj więcej konfiguracji tutaj, jeśli są potrzebne
-        };
-    }
-
-    public void Configure(ModelBuilder modelBuilder)
-    {
-        // Ignorowanie właściwości zdefiniowanych w IgnoreForAll dla wszystkich klas
-        var ignoredProperties = _ignoreForAllConfiguration.IgnoredProperties;
-
-        var entityTypes = typeof(MyDbContext).Assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract && ignoredProperties.Any(prop => t.GetProperty(prop) != null));
-
-        foreach (var entityType in entityTypes)
-        {
-            var entityBuilder = modelBuilder.Entity(entityType);
-            foreach (var ignoredProperty in ignoredProperties)
-            {
-                entityBuilder.Ignore(ignoredProperty);
-            }
+            _intervalInMinutes = intervalInMinutes;
         }
 
-        // Dodatkowe konfiguracje dla wybranych klas
-        foreach (var entityConfiguration in _entityConfigurations)
+        public override void OnActionExecuting(ActionExecutingContext context)
         {
-            foreach (var entityName in entityConfiguration.EntityNames)
-            {
-                var entityType = typeof(MyDbContext).Assembly.GetTypes()
-                    .FirstOrDefault(t => t.Name == entityName);
+            var userIp = context.HttpContext.Connection.RemoteIpAddress.ToString();
+            var now = DateTime.UtcNow;
 
-                if (entityType != null)
+            if (UserRequests.TryGetValue(userIp, out var lastRequestTime))
+            {
+                var timeSinceLastRequest = now - lastRequestTime;
+
+                if (timeSinceLastRequest < TimeSpan.FromMinutes(_intervalInMinutes))
                 {
-                    var entityBuilder = modelBuilder.Entity(entityType);
-                    foreach (var ignoredProperty in entityConfiguration.IgnoredProperties)
+                    context.Result = new ContentResult
                     {
-                        entityBuilder.Ignore(ignoredProperty);
-                    }
+                        StatusCode = 429,
+                        Content = "Too many requests. Please try again later."
+                    };
+                    return;
                 }
             }
+
+            UserRequests[userIp] = now;
+            base.OnActionExecuting(context);
         }
     }
 }
-Rejestracja w Program.cs
-W Program.cs należy zarejestrować ModelConfigurator oraz zdefiniować sposób, w jaki aplikacja będzie korzystać z tej konfiguracji:
-
-csharp
-Copy code
-using Serilog;
-
-var builder = WebApplication.CreateBuilder(args);
-
-// Konfiguracja Seriloga z pliku konfiguracyjnego
-Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(builder.Configuration)
-    .CreateLogger();
-
-// Dodaj Seriloga do rejestracji logowania
-builder.Host.UseSerilog();
-
-// Rejestracja usług
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-
-builder.Services.AddScoped<ICustomLogger, CustomLogger>();
-builder.Services.AddScoped<IModelConfigurator, ModelConfigurator>();
-
-var app = builder.Build();
-
-// Middleware, Routing itp.
-app.UseSerilogRequestLogging();
-
-app.UseHttpsRedirection();
-app.UseStaticFiles();
-app.UseRouting();
-app.UseAuthorization();
-app.MapControllers();
-app.Run();
