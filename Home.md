@@ -1,55 +1,26 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
-using System;
-using System.Collections.Concurrent;
-using System.Reflection;
-
-[AttributeUsage(AttributeTargets.Method)]
-public class RateLimitAttribute : ActionFilterAttribute
+public class RateLimitService : IRateLimitService
 {
-    public RateLimitAttribute(int intervalInMinutes, string rateLimitServiceTypeName)
+    private readonly ConcurrentDictionary<string, DateTime> UserRequests = new ConcurrentDictionary<string, DateTime>();
+
+    public bool IsAllowed(string key, int intervalInMinutes)
     {
-        IntervalInMinutes = intervalInMinutes;
-        RateLimitServiceTypeName = rateLimitServiceTypeName;
-    }
+        var now = DateTime.UtcNow;
 
-    public int IntervalInMinutes { get; }
-    public string RateLimitServiceTypeName { get; }
-
-    public override void OnActionExecuting(ActionExecutingContext context)
-    {
-        var serviceType = Type.GetType(RateLimitServiceTypeName);
-        if (serviceType == null || !typeof(IRateLimitService).IsAssignableFrom(serviceType))
+        if (UserRequests.TryGetValue(key, out var lastRequestTime))
         {
-            throw new InvalidOperationException($"Invalid RateLimitServiceTypeName '{RateLimitServiceTypeName}'.");
-        }
+            var timeSinceLastRequest = now - lastRequestTime;
 
-        var serviceInstance = (IRateLimitService)context.HttpContext.RequestServices.GetService(serviceType);
-        if (serviceInstance == null)
-        {
-            throw new InvalidOperationException($"Failed to resolve service '{RateLimitServiceTypeName}'.");
-        }
-
-        var userIdentifier = GetUserIdentifier(context.HttpContext);
-        if (!serviceInstance.IsAllowed(userIdentifier, IntervalInMinutes))
-        {
-            context.Result = new ContentResult
+            if (timeSinceLastRequest < TimeSpan.FromMinutes(intervalInMinutes))
             {
-                StatusCode = 429,
-                Content = "Too many requests. Please try again later."
-            };
-            return;
+                return false;
+            }
         }
 
-        base.OnActionExecuting(context);
+        UserRequests[key] = now;
+        return true;
     }
+}
 
-    private string GetUserIdentifier(HttpContext context)
-    {
-        // Here you can customize how you identify the user,
-        // such as using IP address, user ID, etc.
-        return context.Connection.RemoteIpAddress.ToString();
-    }
 }
 
 
