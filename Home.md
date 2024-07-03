@@ -1,42 +1,116 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
+RateLimitService.cs:
+csharp
+Copy code
 using System;
 using System.Collections.Concurrent;
 
-namespace MyProject.Filters
+public interface IRateLimitService
 {
-    public class RateLimitAttribute : ActionFilterAttribute
+    bool TryAcquireAccess(string controllerActionKey);
+}
+
+public class RateLimitService : IRateLimitService
+{
+    private readonly ConcurrentDictionary<string, DateTime> _lastRequestTimes = new ConcurrentDictionary<string, DateTime>();
+    private readonly int _intervalInSeconds = 60; // Domyślny interwał w sekundach
+
+    public bool TryAcquireAccess(string controllerActionKey)
     {
-        private static readonly ConcurrentDictionary<string, DateTime> LastRequestTimes = new ConcurrentDictionary<string, DateTime>();
-        private readonly int _intervalInSeconds;
+        var now = DateTime.UtcNow;
 
-        public RateLimitAttribute(int intervalInSeconds)
+        // Sprawdź czas ostatniego żądania dla danego controllerActionKey
+        if (_lastRequestTimes.TryGetValue(controllerActionKey, out var lastRequestTime))
         {
-            _intervalInSeconds = intervalInSeconds;
-        }
+            var timeSinceLastRequest = now - lastRequestTime;
 
-        public override void OnActionExecuting(ActionExecutingContext context)
-        {
-            var controllerActionKey = $"{context.Controller.GetType().FullName}_{context.ActionDescriptor.DisplayName}";
-            var now = DateTime.UtcNow;
-
-            if (LastRequestTimes.TryGetValue(controllerActionKey, out var lastRequestTime))
+            // Jeśli czas od ostatniego żądania jest mniejszy niż interwał, nie udzielaj dostępu
+            if (timeSinceLastRequest < TimeSpan.FromSeconds(_intervalInSeconds))
             {
-                var timeSinceLastRequest = now - lastRequestTime;
-
-                if (timeSinceLastRequest < TimeSpan.FromSeconds(_intervalInSeconds))
-                {
-                    context.Result = new ContentResult
-                    {
-                        StatusCode = 429,
-                        Content = "Too many requests. Please try again later."
-                    };
-                    return;
-                }
+                return false;
             }
-
-            LastRequestTimes[controllerActionKey] = now;
-            base.OnActionExecuting(context);
         }
+
+        // Zapisz czas aktualnego żądania
+        _lastRequestTimes[controllerActionKey] = now;
+        return true;
     }
 }
+RateLimitAttribute.cs:
+csharp
+Copy code
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
+using System;
+
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public class RateLimitAttribute : ActionFilterAttribute
+{
+    private readonly IRateLimitService _rateLimitService;
+    private readonly string _controllerActionKey;
+
+    public RateLimitAttribute(string controllerName, string actionName)
+    {
+        _rateLimitService = GetRateLimitService();
+        _controllerActionKey = $"{controllerName}_{actionName}";
+    }
+
+    public override void OnActionExecuting(ActionExecutingContext context)
+    {
+        if (!_rateLimitService.TryAcquireAccess(_controllerActionKey))
+        {
+            context.Result = new ContentResult
+            {
+                StatusCode = 429,
+                Content = "Too many requests. Please try again later."
+            };
+            return;
+        }
+
+        base.OnActionExecuting(context);
+    }
+
+    private IRateLimitService GetRateLimitService()
+    {
+        var serviceProvider = new ServiceCollection()
+            .AddSingleton<IRateLimitService, RateLimitService>()
+            .BuildServiceProvider();
+
+        return serviceProvider.GetRequiredService<IRateLimitService>();
+    }
+}
+MyController.cs (przykładowy kontroler):
+csharp
+Copy code
+using Microsoft.AspNetCore.Mvc;
+
+[Route("api/[controller]")]
+[ApiController]
+public class MyController : ControllerBase
+{
+    private readonly string _controllerName = nameof(MyController);
+
+    [HttpGet]
+    [RateLimit(nameof(MyController), nameof(Get))] // Nazwa kontrolera i akcji
+    public IActionResult Get()
+    {
+        return Ok("This is a rate limited endpoint.");
+    }
+}
+Program.cs (ASP.NET Core 6):
+csharp
+Copy code
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Rejestracja serwisu RateLimitService jako singleton
+builder.Services.AddSingleton<IRateLimitService, RateLimitService>();
+
+var app = builder.Build();
+
+app.MapGet("/", () => "Hello World");
+
+app.MapControllers();
+
+app.Run();
