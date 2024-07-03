@@ -1,3 +1,23 @@
+public override void OnActionExecuting(ActionExecutingContext context)
+{
+    var serviceType = Type.GetType(RateLimitServiceTypeName);
+    if (serviceType == null || !typeof(IRateLimitService).IsAssignableFrom(serviceType))
+    {
+        throw new InvalidOperationException($"Invalid RateLimitServiceTypeName '{RateLimitServiceTypeName}'.");
+    }
+
+    var serviceInstance = (IRateLimitService)context.HttpContext.RequestServices.GetService(serviceType);
+    if (serviceInstance == null)
+    {
+        throw new InvalidOperationException($"Failed to resolve service '{RateLimitServiceTypeName}'.");
+    }
+
+    // Use serviceInstance to apply rate limiting logic...
+}
+
+
+
+
 Krok 1: Definicja Atrybutu RateLimit
 Najpierw zdefiniujmy atrybut RateLimit, który będzie przyjmował parametr czasowy (na przykład w minutach) jako limit czasowy dla danej akcji.
 
