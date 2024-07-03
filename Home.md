@@ -1,4 +1,4 @@
-RateLimitService.cs:
+RateLimitService.cs
 csharp
 Copy code
 using System;
@@ -35,7 +35,7 @@ public class RateLimitService : IRateLimitService
         return true;
     }
 }
-RateLimitAttribute.cs:
+RateLimitAttribute.cs
 csharp
 Copy code
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -50,12 +50,13 @@ public class RateLimitAttribute : ActionFilterAttribute
 
     public RateLimitAttribute(string controllerName, string actionName)
     {
-        _rateLimitService = GetRateLimitService();
         _controllerActionKey = $"{controllerName}_{actionName}";
     }
 
     public override void OnActionExecuting(ActionExecutingContext context)
     {
+        _rateLimitService = context.HttpContext.RequestServices.GetRequiredService<IRateLimitService>();
+
         if (!_rateLimitService.TryAcquireAccess(_controllerActionKey))
         {
             context.Result = new ContentResult
@@ -68,17 +69,8 @@ public class RateLimitAttribute : ActionFilterAttribute
 
         base.OnActionExecuting(context);
     }
-
-    private IRateLimitService GetRateLimitService()
-    {
-        var serviceProvider = new ServiceCollection()
-            .AddSingleton<IRateLimitService, RateLimitService>()
-            .BuildServiceProvider();
-
-        return serviceProvider.GetRequiredService<IRateLimitService>();
-    }
 }
-MyController.cs (przykładowy kontroler):
+MyController.cs
 csharp
 Copy code
 using Microsoft.AspNetCore.Mvc;
@@ -96,7 +88,7 @@ public class MyController : ControllerBase
         return Ok("This is a rate limited endpoint.");
     }
 }
-Program.cs (ASP.NET Core 6):
+Program.cs
 csharp
 Copy code
 using Microsoft.AspNetCore.Builder;
