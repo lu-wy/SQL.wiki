@@ -1,18 +1,55 @@
-public override void OnActionExecuting(ActionExecutingContext context)
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using System;
+using System.Collections.Concurrent;
+using System.Reflection;
+
+[AttributeUsage(AttributeTargets.Method)]
+public class RateLimitAttribute : ActionFilterAttribute
 {
-    var serviceType = Type.GetType(RateLimitServiceTypeName);
-    if (serviceType == null || !typeof(IRateLimitService).IsAssignableFrom(serviceType))
+    public RateLimitAttribute(int intervalInMinutes, string rateLimitServiceTypeName)
     {
-        throw new InvalidOperationException($"Invalid RateLimitServiceTypeName '{RateLimitServiceTypeName}'.");
+        IntervalInMinutes = intervalInMinutes;
+        RateLimitServiceTypeName = rateLimitServiceTypeName;
     }
 
-    var serviceInstance = (IRateLimitService)context.HttpContext.RequestServices.GetService(serviceType);
-    if (serviceInstance == null)
+    public int IntervalInMinutes { get; }
+    public string RateLimitServiceTypeName { get; }
+
+    public override void OnActionExecuting(ActionExecutingContext context)
     {
-        throw new InvalidOperationException($"Failed to resolve service '{RateLimitServiceTypeName}'.");
+        var serviceType = Type.GetType(RateLimitServiceTypeName);
+        if (serviceType == null || !typeof(IRateLimitService).IsAssignableFrom(serviceType))
+        {
+            throw new InvalidOperationException($"Invalid RateLimitServiceTypeName '{RateLimitServiceTypeName}'.");
+        }
+
+        var serviceInstance = (IRateLimitService)context.HttpContext.RequestServices.GetService(serviceType);
+        if (serviceInstance == null)
+        {
+            throw new InvalidOperationException($"Failed to resolve service '{RateLimitServiceTypeName}'.");
+        }
+
+        var userIdentifier = GetUserIdentifier(context.HttpContext);
+        if (!serviceInstance.IsAllowed(userIdentifier, IntervalInMinutes))
+        {
+            context.Result = new ContentResult
+            {
+                StatusCode = 429,
+                Content = "Too many requests. Please try again later."
+            };
+            return;
+        }
+
+        base.OnActionExecuting(context);
     }
 
-    // Use serviceInstance to apply rate limiting logic...
+    private string GetUserIdentifier(HttpContext context)
+    {
+        // Here you can customize how you identify the user,
+        // such as using IP address, user ID, etc.
+        return context.Connection.RemoteIpAddress.ToString();
+    }
 }
 
 
