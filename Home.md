@@ -1,10 +1,48 @@
-var script = @"
-    $modulePath = ""C:\Path\To\Your\Project\packages\Microsoft.EntityFrameworkCore.Tools\5.0.0\tools\EntityFrameworkCore.psm1""
-    Import-Module $modulePath
+using System.Diagnostics;
 
-    $connectionString = 'Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;'
-    $outputDirectory = 'C:\Path\To\Your\Output\Directory'
-    $tables = 'Table1', 'Table2', 'Table3'
+public class DbContextGenerator
+{
+    private readonly string _connectionString;
+    private readonly string _outputDirectory;
+    private readonly string _tables;
+    
+    public DbContextGenerator(string connectionString, string outputDirectory, string tables)
+    {
+        _connectionString = connectionString;
+        _outputDirectory = outputDirectory;
+        _tables = tables;
+    }
 
-    Scaffold-DbContext -ConnectionString $connectionString -Provider Microsoft.EntityFrameworkCore.SqlServer -OutputDir $outputDirectory -Tables $tables
-";
+    public void DbMapEF()
+    {
+        var processStartInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = $"ef dbcontext scaffold \"{_connectionString}\" Microsoft.EntityFrameworkCore.SqlServer -o {_outputDirectory} -t {_tables}",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using (var process = Process.Start(processStartInfo))
+        {
+            if (process == null)
+            {
+                throw new InvalidOperationException("Process could not be started.");
+            }
+            
+            string output = process.StandardOutput.ReadToEnd();
+            string error = process.StandardError.ReadToEnd();
+            
+            process.WaitForExit();
+
+            if (process.ExitCode != 0)
+            {
+                throw new Exception($"Command failed with exit code {process.ExitCode}: {error}");
+            }
+
+            Console.WriteLine(output);
+        }
+    }
+}
