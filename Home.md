@@ -2,14 +2,10 @@ public async Task<string> ScaffoldDbContextAsync()
 {
     try
     {
-        var projectPath = "C:\\Path\\To\\Your\\Project"; // Ścieżka do folderu zawierającego plik projektu (*.csproj)
-        var outputPath = "C:\\Path\\To\\Your\\Output\\Directory"; // Ścieżka do folderu, gdzie chcesz wygenerować modele
-
         var script = @"
-        dotnet ef dbcontext scaffold 'Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;' Microsoft.EntityFrameworkCore.SqlServer -o ""{0}"" -t Table1 Table2 Table3 --project ""{1}""
+        Import-Module Microsoft.EntityFrameworkCore
+        Scaffold-DbContext 'Server=myServerAddress;Database=myDataBase;User Id=myUsername;Password=myPassword;' Microsoft.EntityFrameworkCore.SqlServer -OutputDir ""C:\Path\To\Your\Output\Directory"" -Tables Table1, Table2, Table3
         ";
-
-        script = string.Format(script, outputPath, projectPath);
 
         var processStartInfo = new ProcessStartInfo
         {
@@ -19,7 +15,7 @@ public async Task<string> ScaffoldDbContextAsync()
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = outputPath // Ustawienie pełnej ścieżki jako katalogu roboczego
+            WorkingDirectory = "C:\\Path\\To\\Your\\Output\\Directory" // Ustawienie pełnej ścieżki jako katalogu roboczego
         };
 
         using (var process = new Process { StartInfo = processStartInfo })
