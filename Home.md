@@ -1,3 +1,48 @@
+public void DbMapEF()
+{
+    try
+    {
+        var processStartInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = $"ef dbcontext scaffold \"{_connectionString}\" Microsoft.EntityFrameworkCore.SqlServer -o {_outputDirectory} -t {_tables}",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using (var process = Process.Start(processStartInfo))
+        {
+            if (process == null)
+            {
+                throw new InvalidOperationException("Process could not be started.");
+            }
+            
+            string output = process.StandardOutput.ReadToEnd();
+            string error = process.StandardError.ReadToEnd();
+            
+            process.WaitForExit();
+
+            if (process.ExitCode != 0)
+            {
+                Console.WriteLine($"Command failed with exit code {process.ExitCode}: {error}");
+            }
+            else
+            {
+                Console.WriteLine(output);
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"An error occurred: {ex.Message}");
+    }
+}
+
+----
+
+
 Kod interfejsu:
 
 csharp
