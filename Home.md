@@ -1,48 +1,59 @@
-using System.Diagnostics;
+using System;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using NUnit.Framework;
+using MyApp; // Zakładam, że Twój główny projekt nazywa się MyApp
+using MyApp.Data; // Zakładam, że Twój kontekst bazy danych znajduje się w namespace MyApp.Data
 
-public class DbContextGenerator
+namespace MyApp.IntegrationTests
 {
-    private readonly string _connectionString;
-    private readonly string _outputDirectory;
-    private readonly string _tables;
-    
-    public DbContextGenerator(string connectionString, string outputDirectory, string tables)
+    [TestFixture]
+    public class DatabaseConnectionTests
     {
-        _connectionString = connectionString;
-        _outputDirectory = outputDirectory;
-        _tables = tables;
-    }
+        private IServiceProvider _serviceProvider;
 
-    public void DbMapEF()
-    {
-        var processStartInfo = new ProcessStartInfo
+        [SetUp]
+        public void Setup()
         {
-            FileName = "dotnet",
-            Arguments = $"ef dbcontext scaffold \"{_connectionString}\" Microsoft.EntityFrameworkCore.SqlServer -o {_outputDirectory} -t {_tables}",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+            var host = Host.CreateDefaultBuilder()
+                .ConfigureAppConfiguration((context, config) =>
+                {
+                    config.AddJsonFile("appsettings.json");
+                })
+                .ConfigureServices((context, services) =>
+                {
+                    services.AddDbContext<MyDbContext>(options =>
+                        options.UseSqlServer(context.Configuration.GetConnectionString("DefaultConnection")));
+                    // Dodaj inne zależności, jeśli potrzebne
+                })
+                .Build();
 
-        using (var process = Process.Start(processStartInfo))
+            _serviceProvider = host.Services;
+        }
+
+        [Test]
+        public void CanConnectToDatabase()
         {
-            if (process == null)
+            using (var scope = _serviceProvider.CreateScope())
             {
-                throw new InvalidOperationException("Process could not be started.");
-            }
-            
-            string output = process.StandardOutput.ReadToEnd();
-            string error = process.StandardError.ReadToEnd();
-            
-            process.WaitForExit();
+                var dbContext = scope.ServiceProvider.GetRequiredService<MyDbContext>();
 
-            if (process.ExitCode != 0)
-            {
-                throw new Exception($"Command failed with exit code {process.ExitCode}: {error}");
+                try
+                {
+                    dbContext.Database.OpenConnection();
+                    Assert.AreEqual(System.Data.ConnectionState.Open, dbContext.Database.GetDbConnection().State);
+                }
+                catch (Exception ex)
+                {
+                    Assert.Fail($"Could not connect to the database. Exception: {ex.Message}");
+                }
+                finally
+                {
+                    dbContext.Database.CloseConnection();
+                }
             }
-
-            Console.WriteLine(output);
         }
     }
 }
