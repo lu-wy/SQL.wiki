@@ -1,30 +1,19 @@
-Create a PowerShell script (script.ps1):
+# Skrypt PowerShell: script1.ps1
 
-powershell
-Copy code
-dotnet ef dbcontext scaffold "Data Source=DB.PL,51705;Initial Catalog=AAA_a;Integrated Security=True;Encrypt=False;" Microsoft.EntityFrameworkCore.SqlServer -o Models -t ABC --force
-Modify your C# code to run the script:
+# Konfiguracja ścieżki do dotnet, jeśli potrzebne
+$dotnetPath = "C:\Program Files\dotnet\dotnet.exe"
 
-csharp
-Copy code
-var processStartInfo = new ProcessStartInfo
-{
-    FileName = "powershell.exe",
-    Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{workingDirectory}\\script.ps1\"",
-    RedirectStandardOutput = true,
-    RedirectStandardError = true,
-    UseShellExecute = false,
-    CreateNoWindow = true,
-    WorkingDirectory = workingDirectory
-};
+# Connection string i inne argumenty
+$connectionString = "Data Source=DB.PL,51705;Initial Catalog=AAA_a;Integrated Security=True;Encrypt=False;"
+$outputDir = "Models"
+$table = "ABC"
+$force = "--force"
 
-using (var process = new Process { StartInfo = processStartInfo })
-{
-    process.Start();
-    string output = await process.StandardOutput.ReadToEndAsync();
-    string error = await process.StandardError.ReadToEndAsync();
-    await process.WaitForExitAsync();
+# Komenda do uruchomienia
+$command = "$dotnetPath ef dbcontext scaffold `"$connectionString`" Microsoft.EntityFrameworkCore.SqlServer -o $outputDir -t $table $force"
 
-    Console.WriteLine("Output: " + output);
-    Console.WriteLine("Error: " + error);
-}
+# Wyświetlenie komendy (opcjonalne, do debugowania)
+Write-Host "Running command: $command"
+
+# Uruchomienie komendy
+Invoke-Expression $command
