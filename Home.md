@@ -1,59 +1,36 @@
-using System;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using NUnit.Framework;
-using MyApp; // Zakładam, że Twój główny projekt nazywa się MyApp
-using MyApp.Data; // Zakładam, że Twój kontekst bazy danych znajduje się w namespace MyApp.Data
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
 
-namespace MyApp.IntegrationTests
+public async Task RunDbContextScaffoldAsync(string commandFilePath, string workingDirectory)
 {
-    [TestFixture]
-    public class DatabaseConnectionTests
+    string command = await File.ReadAllTextAsync(commandFilePath);
+    Console.WriteLine("Command: " + command);
+
+    // Podziel na części
+    string[] commandParts = command.Split(new[] { ' ' }, 2);
+    string arguments = commandParts[1]; // Druga część to argumenty
+
+    var processStartInfo = new ProcessStartInfo
     {
-        private IServiceProvider _serviceProvider;
+        FileName = @"C:\Program Files\dotnet\dotnet.exe", // Pełna ścieżka do dotnet
+        Arguments = arguments,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        WorkingDirectory = workingDirectory
+    };
 
-        [SetUp]
-        public void Setup()
-        {
-            var host = Host.CreateDefaultBuilder()
-                .ConfigureAppConfiguration((context, config) =>
-                {
-                    config.AddJsonFile("appsettings.json");
-                })
-                .ConfigureServices((context, services) =>
-                {
-                    services.AddDbContext<MyDbContext>(options =>
-                        options.UseSqlServer(context.Configuration.GetConnectionString("DefaultConnection")));
-                    // Dodaj inne zależności, jeśli potrzebne
-                })
-                .Build();
+    using (var process = new Process { StartInfo = processStartInfo })
+    {
+        process.Start();
 
-            _serviceProvider = host.Services;
-        }
+        string output = await process.StandardOutput.ReadToEndAsync();
+        string error = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
 
-        [Test]
-        public void CanConnectToDatabase()
-        {
-            using (var scope = _serviceProvider.CreateScope())
-            {
-                var dbContext = scope.ServiceProvider.GetRequiredService<MyDbContext>();
-
-                try
-                {
-                    dbContext.Database.OpenConnection();
-                    Assert.AreEqual(System.Data.ConnectionState.Open, dbContext.Database.GetDbConnection().State);
-                }
-                catch (Exception ex)
-                {
-                    Assert.Fail($"Could not connect to the database. Exception: {ex.Message}");
-                }
-                finally
-                {
-                    dbContext.Database.CloseConnection();
-                }
-            }
-        }
+        Console.WriteLine("Output: " + output);
+        Console.WriteLine("Error: " + error);
     }
 }
