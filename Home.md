@@ -1,4 +1,5 @@
-xx<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<!--
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
@@ -6,5 +7,5 @@ xx<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
       </requestedPrivileges>
     </security>
   </trustInfo>
-</assembly>
-xx
+</assembly> 
+-->
