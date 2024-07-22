@@ -1,40 +1,90 @@
-var buildProcessInfo = new ProcessStartInfo
+csharp
+Copy code
+public static class DbContextExtensions
 {
-    FileName = "dotnet",
-    Arguments = "build",
-    RedirectStandardOutput = true,
-    RedirectStandardError = true,
-    UseShellExecute = false,
-    CreateNoWindow = true
-};
-
-using (var buildProcess = new Process { StartInfo = buildProcessInfo })
+    public static void InvokeProtectedOnModelCreating(this DbContext context, ModelBuilder modelBuilder)
+    {
+        var method = context.GetType().GetMethod("OnModelCreating", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (method != null)
+        {
+            method.Invoke(context, new object[] { modelBuilder });
+        }
+    }
+}
+Stwórz MineDBContext, który będzie używać tej metody rozszerzającej:
+csharp
+Copy code
+public class MineDBContext : DbContext
 {
-    buildProcess.OutputDataReceived += (sender, e) =>
+    private readonly List<DbContext> _contexts;
+
+    public MineDBContext(DbContextOptions<MineDBContext> options)
+        : base(options)
     {
-        if (!string.IsNullOrEmpty(e.Data))
-        {
-            Console.WriteLine("Output: " + e.Data);
-            // Tutaj możesz dodać kod do przetwarzania danych wyjściowych budowania
-        }
-    };
+        var dbContextOptions = new DbContextOptionsBuilder()
+            .UseSqlServer("Your_Connection_String")
+            .Options;
 
-    buildProcess.ErrorDataReceived += (sender, e) =>
+        _contexts = new List<DbContext>
+        {
+            new Database1Context(dbContextOptions),
+            new Database2Context(dbContextOptions)
+            // Dodaj więcej kontekstów tutaj
+        };
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        if (!string.IsNullOrEmpty(e.Data))
+        // Tutaj dodajemy konfigurację jeśli potrzebna
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        foreach (var context in _contexts)
         {
-            Console.WriteLine("Error: " + e.Data);
-            // Tutaj możesz dodać kod do przetwarzania danych błędów budowania
+            context.InvokeProtectedOnModelCreating(modelBuilder);
         }
-    };
 
-    buildProcess.Start();
+        // Dodaj własne konfiguracje
+        // modelBuilder.Entity<YourEntity>().Property(e => e.PropertyName).HasMaxLength(50);
+    }
 
-    // Rozpoczęcie odbierania danych wyjściowych i błędów asynchronicznie
-    buildProcess.BeginOutputReadLine();
-    buildProcess.BeginErrorReadLine();
+    public override DbSet<TEntity> Set<TEntity>()
+    {
+        foreach (var context in _contexts)
+        {
+            try
+            {
+                var dbSet = context.Set<TEntity>();
+                if (dbSet != null)
+                {
+                    return dbSet;
+                }
+            }
+            catch
+            {
+                // Ignoruj wyjątki, jeśli dbSet nie istnieje w danym kontekście
+            }
+        }
 
-    buildProcess.WaitForExit();
-    // Po zakończeniu procesu budowania, możesz przetwarzać wyniki
-    Console.WriteLine("Exit code: " + buildProcess.ExitCode);
+        return base.Set<TEntity>();
+    }
+
+    public override int SaveChanges()
+    {
+        foreach (var context in _contexts)
+        {
+            context.SaveChanges();
+        }
+        return base.SaveChanges();
+    }
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var context in _contexts)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        return await base.SaveChangesAsync(cancellationToken);
+    }
 }
