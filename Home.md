@@ -1,90 +1,41 @@
-csharp
-Copy code
-public static class DbContextExtensions
-{
-    public static void InvokeProtectedOnModelCreating(this DbContext context, ModelBuilder modelBuilder)
-    {
-        var method = context.GetType().GetMethod("OnModelCreating", BindingFlags.Instance | BindingFlags.NonPublic);
-        if (method != null)
-        {
-            method.Invoke(context, new object[] { modelBuilder });
-        }
-    }
-}
-Stwórz MineDBContext, który będzie używać tej metody rozszerzającej:
-csharp
-Copy code
-public class MineDBContext : DbContext
-{
-    private readonly List<DbContext> _contexts;
+using Microsoft.EntityFrameworkCore;
+using NUnit.Framework;
 
-    public MineDBContext(DbContextOptions<MineDBContext> options)
-        : base(options)
+[TestFixture]
+public class MineDBContextTests
+{
+    private DbContextOptions<MineDBContext> CreateNewContextOptions()
     {
-        var dbContextOptions = new DbContextOptionsBuilder()
-            .UseSqlServer("Your_Connection_String")
+        // Tworzenie opcji kontekstowych dla bazy danych w pamięci
+        return new DbContextOptionsBuilder<MineDBContext>()
+            .UseInMemoryDatabase("TestDatabase")
             .Options;
-
-        _contexts = new List<DbContext>
-        {
-            new Database1Context(dbContextOptions),
-            new Database2Context(dbContextOptions)
-            // Dodaj więcej kontekstów tutaj
-        };
     }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    [Test]
+    public void Test_DatabaseContext_Configuration()
     {
-        // Tutaj dodajemy konfigurację jeśli potrzebna
-    }
+        // Przygotowanie opcji kontekstowych
+        var options = CreateNewContextOptions();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        foreach (var context in _contexts)
+        // Tworzenie instancji kontekstu
+        using (var context = new MineDBContext(options))
         {
-            context.InvokeProtectedOnModelCreating(modelBuilder);
+            // Zapewnienie, że baza danych jest utworzona
+            context.Database.EnsureCreated();
+
+            // Testowanie istnienia DbSet-ów
+            Assert.NotNull(context.Set<Table1>());
+            Assert.NotNull(context.Set<Table2>());
+            
+            // Można także sprawdzić inne aspekty kontekstu
+            // Przykład: Sprawdzenie, czy kontekst zawiera oczekiwane konfiguracje
+            var model = context.Model;
+            var table1Entity = model.FindEntityType(typeof(Table1));
+            var table2Entity = model.FindEntityType(typeof(Table2));
+            
+            Assert.NotNull(table1Entity);
+            Assert.NotNull(table2Entity);
         }
-
-        // Dodaj własne konfiguracje
-        // modelBuilder.Entity<YourEntity>().Property(e => e.PropertyName).HasMaxLength(50);
-    }
-
-    public override DbSet<TEntity> Set<TEntity>()
-    {
-        foreach (var context in _contexts)
-        {
-            try
-            {
-                var dbSet = context.Set<TEntity>();
-                if (dbSet != null)
-                {
-                    return dbSet;
-                }
-            }
-            catch
-            {
-                // Ignoruj wyjątki, jeśli dbSet nie istnieje w danym kontekście
-            }
-        }
-
-        return base.Set<TEntity>();
-    }
-
-    public override int SaveChanges()
-    {
-        foreach (var context in _contexts)
-        {
-            context.SaveChanges();
-        }
-        return base.SaveChanges();
-    }
-
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-    {
-        foreach (var context in _contexts)
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        return await base.SaveChangesAsync(cancellationToken);
     }
 }
