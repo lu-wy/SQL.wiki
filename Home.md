@@ -1,41 +1,22 @@
-using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
-
-[TestFixture]
-public class MineDBContextTests
+public static class SchemaHelper
 {
-    private DbContextOptions<MineDBContext> CreateNewContextOptions()
+    public static (string TableName, string SchemaName) GetTableAndSchemaName<T>(DbContext context) where T : class
     {
-        // Tworzenie opcji kontekstowych dla bazy danych w pamięci
-        return new DbContextOptionsBuilder<MineDBContext>()
-            .UseInMemoryDatabase("TestDatabase")
-            .Options;
-    }
+        // Uzyskaj model
+        var model = context.Model;
 
-    [Test]
-    public void Test_DatabaseContext_Configuration()
-    {
-        // Przygotowanie opcji kontekstowych
-        var options = CreateNewContextOptions();
-
-        // Tworzenie instancji kontekstu
-        using (var context = new MineDBContext(options))
+        // Znajdź typ encji T
+        var entityType = model.FindEntityType(typeof(T));
+        if (entityType != null)
         {
-            // Zapewnienie, że baza danych jest utworzona
-            context.Database.EnsureCreated();
+            // Odczytaj nazwę tabeli
+            var tableName = entityType.GetTableName();
+            // Odczytaj nazwę schematu
+            var schemaName = entityType.GetSchema();
 
-            // Testowanie istnienia DbSet-ów
-            Assert.NotNull(context.Set<Table1>());
-            Assert.NotNull(context.Set<Table2>());
-            
-            // Można także sprawdzić inne aspekty kontekstu
-            // Przykład: Sprawdzenie, czy kontekst zawiera oczekiwane konfiguracje
-            var model = context.Model;
-            var table1Entity = model.FindEntityType(typeof(Table1));
-            var table2Entity = model.FindEntityType(typeof(Table2));
-            
-            Assert.NotNull(table1Entity);
-            Assert.NotNull(table2Entity);
+            return (tableName, schemaName);
         }
+
+        throw new InvalidOperationException($"Encja {typeof(T).Name} nie została znaleziona w modelu.");
     }
 }
