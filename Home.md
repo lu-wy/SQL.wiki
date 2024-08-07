@@ -1,22 +1,21 @@
-public static class SchemaHelper
-{
-    public static (string TableName, string SchemaName) GetTableAndSchemaName<T>(DbContext context) where T : class
-    {
-        // Uzyskaj model
-        var model = context.Model;
-
-        // Znajdź typ encji T
-        var entityType = model.FindEntityType(typeof(T));
-        if (entityType != null)
+  for (int i = 0; i < listOfObjects.Count; i++)
         {
-            // Odczytaj nazwę tabeli
-            var tableName = entityType.GetTableName();
-            // Odczytaj nazwę schematu
-            var schemaName = entityType.GetSchema();
+            var obj = listOfObjects[i];
+            var extraString = listOfStrings[i];
 
-            return (tableName, schemaName);
+            // Utwórz dynamiczny obiekt
+            dynamic expando = new ExpandoObject();
+            var expandoDict = (IDictionary<string, object>)expando;
+
+            // Skopiuj wszystkie właściwości z oryginalnego obiektu
+            foreach (PropertyInfo prop in obj.GetType().GetProperties())
+            {
+                expandoDict[prop.Name] = prop.GetValue(obj);
+            }
+
+            // Dodaj dodatkową właściwość string
+            expandoDict["ExtraString"] = extraString;
+
+            // Dodaj dynamiczny obiekt do nowej listy
+            newList.Add(expando);
         }
-
-        throw new InvalidOperationException($"Encja {typeof(T).Name} nie została znaleziona w modelu.");
-    }
-}
