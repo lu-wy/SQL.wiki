@@ -3,6 +3,7 @@ public async Task<IEnumerable<object>> FetchDataAsync()
     int pageSize = 1000;
     int pageNumber = 0;
     var results = new List<object>();
+    var tasks = new List<Task<List<object>>>();
     var maxConcurrentTasks = 10; // Maksymalna liczba równoległych zadań
     var semaphore = new SemaphoreSlim(maxConcurrentTasks);
 
@@ -10,15 +11,12 @@ public async Task<IEnumerable<object>> FetchDataAsync()
     {
         await semaphore.WaitAsync(); // Oczekuj na dostęp do semafora
 
-        var currentPage = pageNumber;
-
-        // Tworzenie zadania
         var batchTask = Task.Run(async () =>
         {
             try
             {
                 return await tempTableRowsValuesQueryable
-                    .Skip(currentPage * pageSize)
+                    .Skip(pageNumber * pageSize)
                     .Take(pageSize)
                     .ToListAsync();
             }
@@ -28,9 +26,18 @@ public async Task<IEnumerable<object>> FetchDataAsync()
             }
         });
 
+        tasks.Add(batchTask);
+
+        if (tasks.Count >= maxConcurrentTasks)
+        {
+            var completedBatches = await Task.WhenAll(tasks);
+            results.AddRange(completedBatches.SelectMany(batch => batch));
+            tasks.Clear();
+        }
+
+        // Pobieramy wyniki aktualnego zapytania
         var currentBatch = await batchTask;
 
-        // Sprawdzamy, czy obecna strona ma dane
         if (currentBatch.Count == 0)
         {
             break;
@@ -38,13 +45,13 @@ public async Task<IEnumerable<object>> FetchDataAsync()
 
         results.AddRange(currentBatch);
         pageNumber++;
+    }
 
-        // Jeśli liczba równoległych zadań osiągnęła limit, czekamy na ich zakończenie
-        if (pageNumber % maxConcurrentTasks == 0)
-        {
-            await Task.WhenAll(tasks);
-            tasks.Clear();
-        }
+    // Czekamy na zakończenie pozostałych zadań
+    if (tasks.Any())
+    {
+        var remainingBatches = await Task.WhenAll(tasks);
+        results.AddRange(remainingBatches.SelectMany(batch => batch));
     }
 
     return results;
