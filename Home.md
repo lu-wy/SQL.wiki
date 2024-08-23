@@ -1,58 +1,76 @@
 public async Task<IEnumerable<object>> FetchDataAsync()
 {
-    int pageSize = 1000;
-    int pageNumber = 0;
+    int pageSize = 100000; // Rozmiar mniejszych porcji
+    int millionRecordSize = 1000000; // Rozmiar większych porcji (1 milion)
     var results = new List<object>();
-    var tasks = new List<Task<List<object>>>();
-    var maxConcurrentTasks = 10; // Maksymalna liczba równoległych zadań
-    var semaphore = new SemaphoreSlim(maxConcurrentTasks);
-
+    var tasks = new List<Task<IEnumerable<object>>>();
+    int startRecord = 0;
+    
+    // Tworzymy zadania dla każdej porcji 1 miliona rekordów
     while (true)
     {
-        await semaphore.WaitAsync(); // Oczekuj na dostęp do semafora
+        var millionBatchTask = ProcessMillionBatchAsync(startRecord, millionRecordSize, pageSize);
+        tasks.Add(millionBatchTask);
+        
+        startRecord += millionRecordSize;
 
-        var batchTask = Task.Run(async () =>
-        {
-            try
-            {
-                return await tempTableRowsValuesQueryable
-                    .Skip(pageNumber * pageSize)
-                    .Take(pageSize)
-                    .ToListAsync();
-            }
-            finally
-            {
-                semaphore.Release(); // Uwalnia semafor po zakończeniu zadania
-            }
-        });
-
-        tasks.Add(batchTask);
-
-        if (tasks.Count >= maxConcurrentTasks)
+        // Oczekuj na zakończenie zadań, gdy osiągniemy limit
+        if (tasks.Count >= 10) // Ograniczamy liczbę równoległych zadań
         {
             var completedBatches = await Task.WhenAll(tasks);
-            results.AddRange(completedBatches.SelectMany(batch => batch));
-            tasks.Clear();
+            foreach (var batch in completedBatches)
+            {
+                results.AddRange(batch);
+            }
+            tasks.Clear(); // Opróżniamy listę zadań po zakończeniu
         }
 
-        // Pobieramy wyniki aktualnego zapytania
-        var currentBatch = await batchTask;
-
-        if (currentBatch.Count == 0)
+        // Zakładamy, że metoda ProcessMillionBatchAsync zwróci pustą listę, gdy nie ma więcej danych
+        if (millionBatchTask.Result.Count() == 0)
         {
             break;
         }
-
-        results.AddRange(currentBatch);
-        pageNumber++;
     }
 
     // Czekamy na zakończenie pozostałych zadań
-    if (tasks.Any())
+    if (tasks.Count > 0)
     {
         var remainingBatches = await Task.WhenAll(tasks);
-        results.AddRange(remainingBatches.SelectMany(batch => batch));
+        foreach (var batch in remainingBatches)
+        {
+            results.AddRange(batch);
+        }
     }
 
     return results;
+}
+
+private async Task<IEnumerable<object>> ProcessMillionBatchAsync(int startRecord, int millionRecordSize, int pageSize)
+{
+    return await Task.Run(async () =>
+    {
+        var millionBatchResults = new List<object>();
+        bool hasMoreData = false;
+
+        for (int i = startRecord; i < startRecord + millionRecordSize; i += pageSize)
+        {
+            var batch = await tempTableRowsValuesQueryable
+                .Skip(i)
+                .Take(pageSize)
+                .ToListAsync();
+            
+            if (batch.Count > 0)
+            {
+                millionBatchResults.AddRange(batch);
+                hasMoreData = true;
+            }
+            else
+            {
+                // Jeśli otrzymaliśmy pustą partię, to koniec danych
+                break;
+            }
+        }
+
+        return millionBatchResults.AsEnumerable();
+    });
 }
