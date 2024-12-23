@@ -14,12 +14,8 @@ $query2 = "EXEC AnotherStoredProcedure"  # Zamień na swoje zapytanie
 function ExecuteQuery($query) {
     $command = $connection.CreateCommand()
     $command.CommandText = $query
-    $reader = $command.ExecuteReader()
-
-    if ($reader.Read()) {
-        return $reader[0]  # Zwraca pierwszy wynik zapytania (0 lub 1)
-    }
-    return $null
+    # Używamy ExecuteScalar, aby zwrócić pojedynczą wartość (0 lub 1)
+    return $command.ExecuteScalar()
 }
 
 # Otwórz połączenie
@@ -29,8 +25,9 @@ $connection.Open()
 $result = ExecuteQuery($query)
 
 if ($result -eq 0) { 
-    # Jeśli wynik to 0, uruchom query2
+    # Jeśli wynik to 0, uruchamiam query2
     Write-Host "Wynik to 0, uruchamiam drugie zapytanie..."
+    $command = $connection.CreateCommand()
     $command.CommandText = $query2
     $command.ExecuteNonQuery()
 } elseif ($result -eq 1) {
@@ -57,6 +54,7 @@ if ($result -eq 0) {
 
     # Gdy wynik zmieni się na 0, uruchom query2
     Write-Host "Wynik to 0, uruchamiam drugie zapytanie..."
+    $command = $connection.CreateCommand()
     $command.CommandText = $query2
     $command.ExecuteNonQuery()
 }
