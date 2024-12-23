@@ -28,7 +28,7 @@ $connection.Open()
 # Wykonaj pierwsze zapytanie
 $result = ExecuteQuery($query)
 
-if ($result -eq 0) {
+if ($result -eq 0) { 
     # Jeśli wynik to 0, uruchom query2
     Write-Host "Wynik to 0, uruchamiam drugie zapytanie..."
     $command.CommandText = $query2
@@ -36,7 +36,20 @@ if ($result -eq 0) {
 } elseif ($result -eq 1) {
     # Jeśli wynik to 1, nasłuchuj co 15 sekund
     Write-Host "Wynik to 1, czekam na 0..."
+
+    # Ustaw limit czasu na 40 minut (2400 sekund)
+    $startTime = Get-Date
+    $maxWaitTime = 40 * 60  # 40 minut w sekundach
+
     while ($result -eq 1) {
+        # Sprawdzamy, czy upłynął maksymalny czas oczekiwania
+        $elapsedTime = (Get-Date) - $startTime
+        if ($elapsedTime.TotalSeconds -ge $maxWaitTime) {
+            Write-Host "Maksymalny czas oczekiwania przekroczony. Skrypt zakończony niepowodzeniem."
+            exit 1  # Zakończ skrypt z kodem błędu
+        }
+
+        # Czekamy 15 sekund przed kolejnym sprawdzeniem
         Start-Sleep -Seconds 15
         $result = ExecuteQuery($query)  # Sprawdź ponownie wynik
         Write-Host "Ponowne sprawdzenie... Wynik: $result"
