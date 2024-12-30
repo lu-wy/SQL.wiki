@@ -1,43 +1,20 @@
 DECLARE @sql NVARCHAR(MAX)
-DECLARE @columns NVARCHAR(MAX)
 
--- Najpierw tworzysz zapytanie, które pobiera wszystkie klucze JSON z `Value`
-SELECT @columns = STRING_AGG(QUOTENAME([Key]), ', ') 
+-- Budowanie dynamicznego zapytania
+SET @sql = N'SELECT * FROM ('
+
+-- Dodanie części zapytania OPENJSON i WITH na podstawie unikalnych kluczy
+SELECT @sql = @sql + '
+    CROSS APPLY OPENJSON(JsonData)
+    WITH (' + [key] + ' NVARCHAR(50) ''$.' + [key] + ''')'
 FROM (
-    SELECT DISTINCT [Key] 
-    FROM openjson(
-        (select top 1 z.[Value] 
-         from abc as t 
-         cross apply openjson(t.TR) as j 
-         outer apply openjson(j.[Value]) as z 
-         where z.[Key] = 'tbl')
-    )
-) AS keys;
+    SELECT DISTINCT [key]
+    FROM MyTable
+    CROSS APPLY OPENJSON(JsonData)
+) AS Keys
 
--- Teraz tworzysz zapytanie SELECT z dynamicznie stworzonymi kolumnami
-SET @sql = 'SELECT ' + @columns + ' FROM openjson(
-        (select top 1 z.[Value] 
-         from abc as t 
-         cross apply openjson(t.TR) as j 
-         outer apply openjson(j.[Value]) as z 
-         where z.[Key] = ''tbl'')
-    ) WITH (';
+-- Dodanie końca zapytania
+SET @sql = @sql + ') AS JSONData'
 
--- Dynamicznie dodajemy mapowanie kolumn
-SELECT @sql = @sql + QUOTENAME([Key]) + ' VARCHAR(100) ''$.' + [Key] + ''', '
-FROM (
-    SELECT DISTINCT [Key] 
-    FROM openjson(
-        (select top 1 z.[Value] 
-         from abc as t 
-         cross apply openjson(t.TR) as j 
-         outer apply openjson(j.[Value]) as z 
-         where z.[Key] = 'tbl')
-    )
-) AS keys;
-
--- Usuwamy ostatni przecinek
-SET @sql = LEFT(@sql, LEN(@sql) - 1) + ')';
-
--- Wykonaj dynamiczne zapytanie
-EXEC sp_executesql @sql;
+-- Wykonanie zapytania dynamicznego
+EXEC sp_executesql @sql
