@@ -1,20 +1,13 @@
-try {
-    # Otwórz połączenie
-    $connection.Open()
+DECLARE @SQL NVARCHAR(MAX);
+DECLARE @Columns NVARCHAR(MAX);
 
-    # Twoje operacje na bazie danych
-    $query = "EXEC SomeStoredProcedure"
-    $command = $connection.CreateCommand()
-    $command.CommandText = $query
-    $command.ExecuteNonQuery()
-}
-catch {
-    Write-Host "Wystąpił błąd: $_"
-}
-finally {
-    # Upewnij się, że połączenie jest zamknięte
-    if ($connection.State -eq 'Open') {
-        $connection.Close()
-        Write-Host "Połączenie zostało zamknięte."
-    }
-}
+-- 1. Pobranie unikalnych kluczy z JSON
+SELECT @Columns = STRING_AGG(QUOTENAME(key), ', ')
+FROM OPENJSON((SELECT YourJsonColumn FROM YourTable))
+WITH (key NVARCHAR(100) '$.key') -- Generowanie nazw dynamicznych z kluczy JSON
+
+-- 2. Tworzenie zapytania dynamicznego
+SET @SQL = 'SELECT ' + @Columns + ' FROM YourTable CROSS APPLY OPENJSON(YourJsonColumn) WITH (' + @Columns + ') AS JSONData';
+
+-- 3. Wykonanie zapytania
+EXEC sp_executesql @SQL;
