@@ -1,26 +1,23 @@
-DECLARE @columns AS NVARCHAR(MAX),
-        @sql AS NVARCHAR(MAX);
+DECLARE @sql_create_table NVARCHAR(MAX);
+DECLARE @sql_insert_data NVARCHAR(MAX);
+DECLARE @columns NVARCHAR(MAX);
 
--- Generowanie listy kolumn (unikalnych wartości z 'key')
-SELECT @columns = STRING_AGG(QUOTENAME([key]), ', ')
-FROM (SELECT DISTINCT [key] FROM YourTable) AS t;
+-- Krok 1: Pobierz unikalne wartości z kolumny key
+SELECT @columns = STRING_AGG(QUOTENAME([key]), ', ') 
+FROM (SELECT DISTINCT [key] FROM X) AS distinct_keys;
 
--- Tworzenie zapytania dynamicznego PIVOT
-SET @sql = 'WITH RankedData AS (
-                SELECT 
-                    ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS RowNum, 
-                    [key], 
-                    [value]
-                FROM YourTable
-            )
-            SELECT RowNum, ' + @columns + ' 
-            FROM RankedData
-            PIVOT
-            (
-                MAX([value])
-                FOR [key] IN (' + @columns + ')
-            ) AS PivotTable
-            ORDER BY RowNum';
+-- Krok 2: Tworzenie dynamicznej tabeli Z1
+SET @sql_create_table = N'CREATE TABLE Z1 (' + @columns + ' NVARCHAR(MAX))';
 
--- Wykonanie zapytania
-EXEC sp_executesql @sql;
+-- Wykonaj zapytanie do tworzenia tabeli
+EXEC sp_executesql @sql_create_table;
+
+-- Krok 3: Przygotowanie dynamicznego zapytania do wstawiania danych
+SET @sql_insert_data = N'INSERT INTO Z1 (' + @columns + ') 
+SELECT ' + STRING_AGG('MAX(CASE WHEN [key] = ''' + [key] + ''' THEN [value] END)', ', ') 
+            OVER () 
+FROM X
+GROUP BY [key]';
+
+-- Wykonaj zapytanie do wstawienia danych
+EXEC sp_executesql @sql_insert_data;
