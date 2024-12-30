@@ -1,20 +1,22 @@
-DECLARE @sql NVARCHAR(MAX)
+DECLARE @columns AS NVARCHAR(MAX),
+        @sql AS NVARCHAR(MAX);
 
--- Budowanie dynamicznego zapytania
-SET @sql = N'SELECT * FROM ('
+-- Generowanie listy kolumn (unikalnych wartości z 'key')
+SELECT @columns = STRING_AGG(QUOTENAME([key]), ', ')
+FROM (SELECT DISTINCT [key] FROM YourTable) AS t;
 
--- Dodanie części zapytania OPENJSON i WITH na podstawie unikalnych kluczy
-SELECT @sql = @sql + '
-    CROSS APPLY OPENJSON(JsonData)
-    WITH (' + [key] + ' NVARCHAR(50) ''$.' + [key] + ''')'
-FROM (
-    SELECT DISTINCT [key]
-    FROM MyTable
-    CROSS APPLY OPENJSON(JsonData)
-) AS Keys
+-- Tworzenie zapytania dynamicznego PIVOT
+SET @sql = 'SELECT ' + @columns + ' 
+            FROM
+            (
+                SELECT [key], [value]
+                FROM YourTable
+            ) AS SourceTable
+            PIVOT
+            (
+                MAX([value])
+                FOR [key] IN (' + @columns + ')
+            ) AS PivotTable';
 
--- Dodanie końca zapytania
-SET @sql = @sql + ') AS JSONData'
-
--- Wykonanie zapytania dynamicznego
-EXEC sp_executesql @sql
+-- Wykonanie zapytania
+EXEC sp_executesql @sql;
