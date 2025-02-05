@@ -1,23 +1,22 @@
-WITH LastTwoRows AS (
-    SELECT 
-        my_val, 
-        run_date, 
-        run_time,
-        ROW_NUMBER() OVER (ORDER BY run_date DESC, run_time DESC) AS rn
-    FROM 
-        TwojaTabela
-)
-SELECT 
-    run_date,
-    CASE 
-        WHEN COUNT(DISTINCT my_val) = 2 AND COUNT(DISTINCT run_date) = 1 THEN 'OK'
-        ELSE 'Niedopuszczalne'
-    END AS status
-FROM 
-    LastTwoRows
-WHERE 
-    rn <= 2
-GROUP BY 
-    run_date
-HAVING 
-    COUNT(*) = 2;
+CREATE PROCEDURE IsJobSuccessfulAtTime
+    @CheckTime TIME -- Parametr przyjmujący czas w formacie 'hh:mm:ss'
+AS
+BEGIN
+    -- Logika sprawdzająca status joba na podstawie @CheckTime
+    -- Przykład:
+    IF EXISTS (
+        SELECT 1
+        FROM msdb.dbo.sysjobhistory
+        WHERE 
+            -- Konwersja run_time (przechowywanego jako INT w formacie HHMMSS) na TIME
+            CONVERT(TIME, STUFF(STUFF(RIGHT('000000' + CAST(run_time AS VARCHAR(6)), 6), 5, 0, ':'), 3, 0, ':')) = @CheckTime
+            AND run_status = 1 -- Status 1 oznacza sukces
+    )
+    BEGIN
+        PRINT 'Job zakończył się sukcesem o podanej godzinie.';
+    END
+    ELSE
+    BEGIN
+        PRINT 'Job nie zakończył się sukcesem o podanej godzinie lub nie został znaleziony.';
+    END
+END
