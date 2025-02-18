@@ -1,38 +1,39 @@
-DECLARE @TableName NVARCHAR(255);
-DECLARE @SQL NVARCHAR(MAX);
-
--- Tymczasowa tabela do przechowywania wyników
-CREATE TABLE #EmptyTables (
-    TableName NVARCHAR(255)
-);
-
--- Kursor do iterowania po tabelach zawierających 'curr_abc' w nazwie
-DECLARE TableCursor CURSOR FOR
+WITH OverlappingReports AS (
+    SELECT
+        r1.timeStart AS Report1_Start,
+        r1.timeEnd AS Report1_End,
+        r1.byteCount AS Report1_ByteCount,
+        r2.timeStart AS Report2_Start,
+        r2.timeEnd AS Report2_End,
+        r2.byteCount AS Report2_ByteCount
+    FROM
+        YourTable r1
+    INNER JOIN
+        YourTable r2
+    ON
+        r1.timeStart < r2.timeEnd  -- Warunek nakładania się przedziałów
+        AND r1.timeEnd > r2.timeStart
+        AND r1.timeStart <> r2.timeStart  -- Unikaj porównywania tego samego raportu
+),
+GroupedReports AS (
+    SELECT
+        Report1_Start,
+        Report1_End,
+        Report1_ByteCount,
+        Report2_Start,
+        Report2_End,
+        Report2_ByteCount,
+        ROW_NUMBER() OVER (PARTITION BY Report1_Start ORDER BY Report2_Start) AS rn
+    FROM
+        OverlappingReports
+)
 SELECT 
-    t.name AS TableName
+    Report1_Start,
+    Report1_End,
+    Report2_Start,
+    Report2_End,
+    SUM(Report1_ByteCount + Report2_ByteCount) OVER (PARTITION BY Report1_Start ORDER BY Report2_Start ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS TotalByteCount
 FROM 
-    sys.tables t
-WHERE 
-    t.name LIKE '%curr_abc%';  -- Filtruj tabele zawierające 'curr_abc' w nazwie
-
-OPEN TableCursor;
-
-FETCH NEXT FROM TableCursor INTO @TableName;
-
-WHILE @@FETCH_STATUS = 0
-BEGIN
-    -- Sprawdź, czy tabela jest pusta
-    SET @SQL = 'IF NOT EXISTS (SELECT 1 FROM ' + QUOTENAME(@TableName) + ') INSERT INTO #EmptyTables (TableName) VALUES (''' + @TableName + ''')';
-    EXEC sp_executesql @SQL;
-
-    FETCH NEXT FROM TableCursor INTO @TableName;
-END;
-
-CLOSE TableCursor;
-DEALLOCATE TableCursor;
-
--- Wyświetl wyniki
-SELECT * FROM #EmptyTables;
-
--- Usuń tymczasową tabelę
-DROP TABLE #EmptyTables;
+    GroupedReports
+ORDER BY 
+    Report1_Start, Report2_Start;
