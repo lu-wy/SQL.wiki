@@ -11,9 +11,11 @@ WITH OverlappingReports AS (
     INNER JOIN
         YourTable r2
     ON
-        r1.timeStart < r2.timeEnd  -- Warunek nakładania się przedziałów
+        r1.timeStart < r2.timeEnd
         AND r1.timeEnd > r2.timeStart
-        AND r1.timeStart <> r2.timeStart  -- Unikaj porównywania tego samego raportu
+        AND r1.timeStart <> r2.timeStart
+    WHERE
+        r1.timeStart >= '2024-01-01' AND r2.timeStart >= '2024-01-01'
 ),
 GroupedReports AS (
     SELECT
