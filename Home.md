@@ -1,3 +1,6 @@
+{
+
+
 # Przekształć wynik w kolekcję wierszy
 $rows = $result | ForEach-Object {
     [PSCustomObject]@{
