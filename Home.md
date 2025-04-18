@@ -1,27 +1,18 @@
-using System.Text;
+using (var client = new HttpClient())
+        {
+            var requestContent = new FormUrlEncodedContent(new[]
+            {
+                new KeyValuePair<string, string>("grant_type", "client_credentials"),
+                new KeyValuePair<string, string>("client_id", ClientId),
+                new KeyValuePair<string, string>("client_secret", ClientSecret),
+                new KeyValuePair<string, string>("resource", Resource)
+            });
 
-public static string ToCustomCsv<T>(IEnumerable<T> items)
-{
-    var properties = typeof(T).GetProperties();
-    var csv = new StringBuilder();
-    const string valueSeparator = ";";
-    const string lineSeparator = "%^";
+            var response = await client.PostAsync(AuthUrl, requestContent);
+            response.EnsureSuccessStatusCode();
 
-    // Nagłówki kolumn
-    csv.AppendLine(string.Join(valueSeparator, properties.Select(p => p.Name)));
+            var responseContent = await response.Content.ReadAsStringAsync();
+            var tokenResponse = JsonConvert.DeserializeObject<TokenResponse>(responseContent);
 
-    // Dane
-    foreach (var item in items)
-    {
-        var values = properties.Select(p => 
-            $"\"{p.GetValue(item)?.ToString()?.Replace("\"", "\"\"")}\"");
-        csv.Append(string.Join(valueSeparator, values));
-        csv.Append(lineSeparator); // Unikalny separator linii
-    }
-
-    return csv.ToString();
-}
-
-// Użycie:
-var data = new List<MyClass> { /* ... */ };
-File.WriteAllText("output.csv", ToCustomCsv(data));
+            return tokenResponse.AccessToken;
+        }
