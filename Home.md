@@ -1,31 +1,22 @@
-using (var client = new HttpClient())
+ using (var client = new HttpClient())
         {
-            var requestContent = new FormUrlEncodedContent(new[]
+            client.BaseAddress = new Uri(BaseUrl);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+            var project = new
             {
-                new KeyValuePair<string, string>("grant_type", "client_credentials"),
-                new KeyValuePair<string, string>("client_id", ClientId),
-                new KeyValuePair<string, string>("client_secret", ClientSecret),
-                new KeyValuePair<string, string>("resource", Resource)
-            });
+                Name = projectName,
+                Description = description,
+                ProjectType = "Import" // Może być "Import" lub "Export"
+            };
 
-            var response = await client.PostAsync(AuthUrl, requestContent);
-            response.EnsureSuccessStatusCode();
+            var content = new StringContent(JsonConvert.SerializeObject(project), Encoding.UTF8, "application/json");
+            var response = await client.PostAsync("data/DataProjects", content);
 
-            var responseContent = await response.Content.ReadAsStringAsync();
-            var tokenResponse = JsonConvert.DeserializeObject<TokenResponse>(responseContent);
-
-            return tokenResponse.AccessToken;
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                throw new Exception($"Błąd podczas tworzenia projektu: {response.StatusCode} - {errorContent}");
+            }
         }
-
-
-private class TokenResponse
-    {
-        [JsonProperty("access_token")]
-        public string AccessToken { get; set; }
-
-        [JsonProperty("token_type")]
-        public string TokenType { get; set; }
-
-        [JsonProperty("expires_in")]
-        public int ExpiresIn { get; set; }
-    }
