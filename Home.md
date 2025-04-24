@@ -43,22 +43,36 @@ public class D365DataImporter
     }
 
     private async Task AddEntityToProject(string projectName, string entityName, int sequence)
+{
+    using (var client = CreateHttpClient())
     {
-        using (var client = CreateHttpClient())
+        // Poprawiony endpoint zgodny z dokumentacją D365FO
+        var endpoint = $"data/DataManagementDefinitionGroups/Microsoft.Dynamics.DataEntities.AddEntitiesToDefinitionGroup";
+        
+        var requestBody = new
         {
-            var entity = new
+            definitionGroupName = projectName,
+            entities = new[] 
             {
-                DefinitionGroup = projectName,
-                Entity = entityName,
-                Sequence = sequence
-            };
+                new 
+                {
+                    entityName = entityName,
+                    executionSequence = sequence
+                }
+            }
+        };
 
-            var response = await client.PostAsJsonAsync("data/DataProjectEntities", entity);
-            response.EnsureSuccessStatusCode();
-            
-            Console.WriteLine($"Dodano encję {entityName} do projektu {projectName}");
+        var response = await client.PostAsJsonAsync(endpoint, requestBody);
+        
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            throw new Exception($"Błąd podczas dodawania encji: {response.StatusCode} - {errorContent}");
         }
+
+        Console.WriteLine($"Pomyślnie dodano encję {entityName} do projektu {projectName}");
     }
+}
 
     private async Task UploadCsvFile(string projectName, string entityName, string filePath)
     {
