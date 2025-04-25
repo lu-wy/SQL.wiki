@@ -1,39 +1,27 @@
-/// <summary>
-/// Klasa odpowiedzi zawierająca informacje o Blob Storage
-/// </summary>
-public class BlobInfoResponse
-{
-    public string BlobId { get; set; }
-    public string BlobUrl { get; set; }
-    
-    public BlobInfoResponse(string blobId, string blobUrl)
-    {
-        BlobId = blobId;
-        BlobUrl = blobUrl;
-    }
-}
+ // Budowanie URL do endpointa OData
+            var requestUrl = $"{_baseUrl}/data/DataManagementDefinitionGroups/Microsoft.Dynamics.DataEntities.ImportFromPackage";
+            
+            // Przygotowanie ciała żądania
+            var requestBody = new
+            {
+                packageUrl = packageUrl,
+                definitionGroupId = definitionGroupId,
+                executionId = executionId ?? string.Empty, // Użyj podanego executionId lub pustego stringa
+                execute = execute,
+                overwrite = overwrite,
+                legalEntityId = legalEntityId
+            };
 
-/// <summary>
-/// Pobiera URL do zapisu pakietu danych w Azure Blob Storage
-/// </summary>
-/// <param name="uniqueFileName">Unikalna nazwa pliku (zalecane użycie GUID)</param>
-/// <returns>Obiekt BlobInfoResponse zawierający BlobId i BlobUrl</returns>
-public async Task<BlobInfoResponse> GetAzureWriteUrlAsync(string uniqueFileName)
-{
-    var endpoint = $"{_baseUrl}/data/DataManagementDefinitionGroups/Microsoft.Dynamics.DataEntities.GetAzureWriteUrl";
-    
-    var requestBody = new { uniqueFileName };
-    var requestContent = new StringContent(
-        JsonConvert.SerializeObject(requestBody), 
-        Encoding.UTF8, 
-        "application/json");
+            // Wysłanie żądania POST
+            var response = await _httpClient.PostAsync(requestUrl, 
+                new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json"));
 
-    var response = await _httpClient.PostAsync(endpoint, requestContent);
-    response.EnsureSuccessStatusCode();
+            // Sprawdzenie czy odpowiedź jest poprawna
+            response.EnsureSuccessStatusCode();
 
-    var responseJson = await response.Content.ReadAsStringAsync();
-    var result = JsonConvert.DeserializeObject<ODataResponse<string>>(responseJson);
-    var blobInfo = JsonConvert.DeserializeObject<BlobInfo>(result.Value);
-    
-    return new BlobInfoResponse(blobInfo.BlobId, blobInfo.BlobUrl);
-}
+            // Odczytanie i deserializacja odpowiedzi
+            var responseContent = await response.Content.ReadAsStringAsync();
+            var result = JsonConvert.DeserializeObject<ODataResponse<string>>(responseContent);
+            
+            return result.Value;
+        }
