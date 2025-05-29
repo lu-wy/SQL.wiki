@@ -1,27 +1,40 @@
- // Budowanie URL do endpointa OData
-            var requestUrl = $"{_baseUrl}/data/DataManagementDefinitionGroups/Microsoft.Dynamics.DataEntities.ImportFromPackage";
-            
-            // Przygotowanie ciała żądania
-            var requestBody = new
-            {
-                packageUrl = packageUrl,
-                definitionGroupId = definitionGroupId,
-                executionId = executionId ?? string.Empty, // Użyj podanego executionId lub pustego stringa
-                execute = execute,
-                overwrite = overwrite,
-                legalEntityId = legalEntityId
-            };
+# Parametry konfiguracyjne
+$orgName = "TwojaOrganizacja"
+$projectName = "TwojProjekt"
+$patToken = "TwojPATToken"
+$pipelineId = 123
 
-            // Wysłanie żądania POST
-            var response = await _httpClient.PostAsync(requestUrl, 
-                new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json"));
+# Nagłówki autoryzacyjne
+$base64AuthInfo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$patToken"))
+$headers = @{
+    Authorization = "Basic $base64AuthInfo"
+    "Content-Type" = "application/json"
+}
 
-            // Sprawdzenie czy odpowiedź jest poprawna
-            response.EnsureSuccessStatusCode();
+# URL do API
+$url = "https://dev.azure.com/$orgName/$projectName/_apis/pipelines/$pipelineId/runs?api-version=6.0-preview.1"
 
-            // Odczytanie i deserializacja odpowiedzi
-            var responseContent = await response.Content.ReadAsStringAsync();
-            var result = JsonConvert.DeserializeObject<ODataResponse<string>>(responseContent);
-            
-            return result.Value;
+# Minimalne dane do uruchomienia pipeline
+$body = @{
+    resources = @{
+        repositories = @{
+            self = @{
+                refName = "refs/heads/main"
+            }
         }
+    }
+} | ConvertTo-Json -Depth 10
+
+try {
+    Write-Host "Uruchamianie pipeline $pipelineId..."
+    $response = Invoke-RestMethod -Uri $url -Method Post -Headers $headers -Body $body
+    
+    Write-Host "Pipeline uruchomiony pomyślnie!"
+    Write-Host "ID uruchomienia: $($response.id)"
+    Write-Host "Link: $($response._links.web.href)"
+}
+catch {
+    Write-Host "Błąd:" -ForegroundColor Red
+    Write-Host "Status: $($_.Exception.Response.StatusCode.value__)"
+    Write-Host "Message: $($_.ErrorDetails.Message)"
+}
