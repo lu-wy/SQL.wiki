@@ -1,8 +1,9 @@
 # Konfiguracja
 $baseUrl = "https://azdevops.xyz.pl/katalog1"
 $projectName = "MojProjekt"
-$releaseDefinitionId = 123  # Zastąp prawdziwym ID Release Definition
-$patToken = "twój-token-PAT"  # PAT z uprawnieniami "Release (Read & execute)"
+$releaseDefinitionId = 123
+$patToken = "twój-token-PAT"
+$targetStageName = "Production"  # 👈 Nazwa stage'a, który chcesz uruchomić
 
 # URL API
 $apiUrl = "$baseUrl/$projectName/_apis/release/releases?api-version=6.0"
@@ -14,17 +15,21 @@ $headers = @{
     "Content-Type" = "application/json"
 }
 
-# Minimalne ciało żądania (użyje najnowszego artefaktu)
+# Body z wyborem stage'a
 $body = @{
     definitionId = $releaseDefinitionId
-    description = "Release wyzwolony z PowerShell (najnowszy artefakt)"
-} | ConvertTo-Json -Depth 3
+    isDraft = $false
+    description = "Uruchomienie tylko stage'a: $targetStageName"
+    properties = @{
+        "ReleaseProperties.SpecificStageIdentifier" = $targetStageName  # 👈 Kluczowy parametr
+    }
+} | ConvertTo-Json -Depth 5
 
 # Wywołanie API
 try {
     $response = Invoke-RestMethod -Uri $apiUrl -Method Post -Headers $headers -Body $body
-    Write-Host "✅ Release uruchomiony pomyślnie z najnowszym artefaktem!"
-    Write-Host "🆔 ID Release: $($response.id)"
+    Write-Host "✅ Uruchomiono Release (stage: $targetStageName)!"
+    Write-Host "🔹 ID Release: $($response.id)"
     Write-Host "🔗 Link: $($response._links.web.href)"
 }
 catch {
