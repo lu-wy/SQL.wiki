@@ -1,17 +1,28 @@
-# Wyszukanie ID środowiska (stage'a)
-    $targetEnvironment = $response.environments | Where-Object { $_.name -eq $targetStageName }
+eq(variables['DEPLOY_TARGET'], '') or eq(variables['DEPLOY_TARGET'], 'StageName')
 
-    if (-not $targetEnvironment) {
-        Write-Host "❌ Nie znaleziono stage'a o nazwie '$targetStageName'" -ForegroundColor Red
-        return
+
+$baseUrl = "https://azdevops.xyz.pl/katalog1"
+$projectName = "MojProjekt"
+$releaseDefinitionId = 123
+$patToken = "twój-token-PAT"
+$targetStage = "Production"  # Tylko ten stage się uruchomi
+
+# Autoryzacja
+$headers = @{
+    Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$patToken"))
+    "Content-Type" = "application/json"
+}
+
+# Żądanie tworzące release z zmienną DEPLOY_TARGET
+$body = @{
+    definitionId = $releaseDefinitionId
+    variables = @{
+        DEPLOY_TARGET = @{ value = "$targetStage"; isSecret = $false }
     }
+} | ConvertTo-Json -Depth 5
 
-    $environmentId = $targetEnvironment.id
+$apiUrl = "$baseUrl/$projectName/_apis/release/releases?api-version=6.0"
+$response = Invoke-RestMethod -Uri $apiUrl -Method Post -Headers $headers -Body $body
 
-    # Uruchomienie wybranego stage'a
-    $deployUrl = "$baseUrl/$projectName/_apis/release/releases/$releaseId/environments/$environmentId?api-version=6.0"
-    $deployBody = @{ status = "inProgress" } | ConvertTo-Json
-
-    Invoke-RestMethod -Uri $deployUrl -Method Patch -Headers $headers -Body $deployBody
-
-    Write-Host "🚀 Stage '$targetStageName' został uruchomiony ręcznie!"
+Write-Host "🚀 Release utworzony! Tylko stage '$targetStage' zostanie wykonany."
+Write-Host "🔗 Link: $($response._links.web.href)"
