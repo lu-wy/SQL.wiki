@@ -1,28 +1,22 @@
-eq(variables['DEPLOY_TARGET'], '') or eq(variables['DEPLOY_TARGET'], 'StageName')
+# --- Dane do zmiany ---
+$orgName = "TwojaOrganizacja"
+$projectName = "TwojProjekt"
+$releaseDefinitionId = 123   # ID definicji Release (szablonu)
+$environmentId = 123         # Environment ID (Stage)
+$pat = "twoj_pat_token"     # PAT z uprawnieniami (Release: Read & Execute)
 
+# --- Autoryzacja ---
+$base64AuthInfo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$pat"))
+$headers = @{ Authorization = "Basic $base64AuthInfo"; "Content-Type" = "application/json" }
 
-$baseUrl = "https://azdevops.xyz.pl/katalog1"
-$projectName = "MojProjekt"
-$releaseDefinitionId = 123
-$patToken = "twój-token-PAT"
-$targetStage = "Production"  # Tylko ten stage się uruchomi
+# --- Pobierz najnowszy Release ID ---
+$releasesUrl = "https://vsrm.dev.azure.com/$orgName/$projectName/_apis/release/releases?definitionId=$releaseDefinitionId&`$top=1&api-version=7.1-preview.1"
+$latestRelease = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -Method Get
+$releaseId = $latestRelease.value[0].id
 
-# Autoryzacja
-$headers = @{
-    Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$patToken"))
-    "Content-Type" = "application/json"
-}
+# --- Wyzwól Stage ---
+$body = @{ status = "inProgress"; comment = "Triggered via PowerShell" } | ConvertTo-Json
+$triggerUrl = "https://vsrm.dev.azure.com/$orgName/$projectName/_apis/release/releases/$releaseId/environments/$environmentId?api-version=7.1-preview.1"
+$response = Invoke-RestMethod -Uri $triggerUrl -Headers $headers -Method Patch -Body $body
 
-# Żądanie tworzące release z zmienną DEPLOY_TARGET
-$body = @{
-    definitionId = $releaseDefinitionId
-    variables = @{
-        DEPLOY_TARGET = @{ value = "$targetStage"; isSecret = $false }
-    }
-} | ConvertTo-Json -Depth 5
-
-$apiUrl = "$baseUrl/$projectName/_apis/release/releases?api-version=6.0"
-$response = Invoke-RestMethod -Uri $apiUrl -Method Post -Headers $headers -Body $body
-
-Write-Host "🚀 Release utworzony! Tylko stage '$targetStage' zostanie wykonany."
-Write-Host "🔗 Link: $($response._links.web.href)"
+Write-Host "🚀 Uruchomiono Stage (Environment ID: $environmentId) w Release ID $releaseId"
