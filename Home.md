@@ -1,41 +1,34 @@
-$organization = "TwojaOrganizacja"
-$project = "TwojProjekt"
-$releaseDefinitionId = 17
-$stageName = "ABC"  # Nazwa stage'u, który chcesz uruchomić
-$pat = "TwojPersonalAccessToken"
+# Zmienna środowiskowa z tokenem systemowym DevOps
+$token = $env:SYSTEM_ACCESSTOKEN
 
-$base64AuthInfo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$($pat)"))
+# Parametry pipeline'u, który chcesz wywołać
+$pipelineId = 1234                       # ID pipeline'u
+$org = "twoja-organizacja"              # np. "myorg"
+$project = "twoj-projekt"               # np. "MyProject"
+$branch = "refs/heads/main"             # lub inna gałąź
 
-# Pobierz najnowszy release
-$uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases?definitionId=$releaseDefinitionId&`$top=1&api-version=6.0"
-$response = Invoke-RestMethod -Uri $uri -Method Get -Headers @{Authorization = "Basic $base64AuthInfo"}
-$latestReleaseId = $response.value[0].id
+# Endpoint
+$uri = "https://dev.azure.com/$org/$project/_apis/pipelines/$pipelineId/runs?api-version=7.1-preview.1"
 
-# Pobierz szczegóły release'u aby znaleźć ID środowiska
-$uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases/$latestReleaseId?api-version=6.0"
-$releaseDetails = Invoke-RestMethod -Uri $uri -Method Get -Headers @{Authorization = "Basic $base64AuthInfo"}
-
-# Znajdź ID środowiska dla stage'u "ABC"
-$stageId = ($releaseDetails.environments | Where-Object { $_.name -eq $stageName }).id
-
-if ($stageId) {
-    $uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases/$latestReleaseId/environments/$stageId?api-version=6.0"
-    
-    $body = @{
-        status = "inProgress"
-    } | ConvertTo-Json
-    
-    try {
-        $result = Invoke-RestMethod -Uri $uri -Method Patch -Headers @{
-            Authorization = "Basic $base64AuthInfo"
-            "Content-Type" = "application/json"
-        } -Body $body
-        
-        Write-Host "Rozpoczęto deployment stage'u '$stageName' (ID: $stageId) w releasie $latestReleaseId"
-        Write-Host "Status: $($result.status)"
-    } catch {
-        Write-Host "Błąd podczas uruchamiania stage'u: $_"
+# Treść żądania
+$body = @{
+    resources = @{
+        repositories = @{
+            self = @{
+                refName = $branch
+            }
+        }
     }
-} else {
-    Write-Host "Nie znaleziono stage'u o nazwie '$stageName' w releasie $latestReleaseId"
+} | ConvertTo-Json -Depth 10
+
+# Nagłówki z tokenem
+$headers = @{
+    Authorization = "Bearer $token"
+    "Content-Type" = "application/json"
 }
+
+# Wysłanie żądania
+$response = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Body $body
+
+# Wyświetlenie odpowiedzi
+$response
