@@ -1,38 +1,41 @@
-# Parametry
-$org = "https://dev.azure.com/myorg"
-$project = "MyProject"
-$releaseId = 1234             # <- ID utworzonego release
-$targetStageName = "DeployToQA"  # <- Nazwa stage'a, który chcesz uruchomić
-$pat = "<YOUR_PAT_HERE>"      # <- Twój Personal Access Token
+$organization = "TwojaOrganizacja"
+$project = "TwojProjekt"
+$releaseDefinitionId = 17
+$stageName = "ABC"  # Nazwa stage'u, który chcesz uruchomić
+$pat = "TwojPersonalAccessToken"
 
-# Nagłówki do autoryzacji
-$base64AuthInfo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$pat"))
-$headers = @{
-    Authorization = "Basic $base64AuthInfo"
-    "Content-Type" = "application/json"
+$base64AuthInfo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$($pat)"))
+
+# Pobierz najnowszy release
+$uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases?definitionId=$releaseDefinitionId&`$top=1&api-version=6.0"
+$response = Invoke-RestMethod -Uri $uri -Method Get -Headers @{Authorization = "Basic $base64AuthInfo"}
+$latestReleaseId = $response.value[0].id
+
+# Pobierz szczegóły release'u aby znaleźć ID środowiska
+$uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases/$latestReleaseId?api-version=6.0"
+$releaseDetails = Invoke-RestMethod -Uri $uri -Method Get -Headers @{Authorization = "Basic $base64AuthInfo"}
+
+# Znajdź ID środowiska dla stage'u "ABC"
+$stageId = ($releaseDetails.environments | Where-Object { $_.name -eq $stageName }).id
+
+if ($stageId) {
+    $uri = "https://vsrm.dev.azure.com/$organization/$project/_apis/release/releases/$latestReleaseId/environments/$stageId?api-version=6.0"
+    
+    $body = @{
+        status = "inProgress"
+    } | ConvertTo-Json
+    
+    try {
+        $result = Invoke-RestMethod -Uri $uri -Method Patch -Headers @{
+            Authorization = "Basic $base64AuthInfo"
+            "Content-Type" = "application/json"
+        } -Body $body
+        
+        Write-Host "Rozpoczęto deployment stage'u '$stageName' (ID: $stageId) w releasie $latestReleaseId"
+        Write-Host "Status: $($result.status)"
+    } catch {
+        Write-Host "Błąd podczas uruchamiania stage'u: $_"
+    }
+} else {
+    Write-Host "Nie znaleziono stage'u o nazwie '$stageName' w releasie $latestReleaseId"
 }
-
-# Pobierz szczegóły release'u
-$releaseUrl = "$org/$project/_apis/release/releases/$releaseId?api-version=7.0"
-$release = Invoke-RestMethod -Uri $releaseUrl -Headers $headers -Method Get
-
-# Znajdź ID środowiska (stage'a), który chcesz uruchomić
-$envToRun = $release.environments | Where-Object { $_.name -eq $targetStageName }
-
-if ($null -eq $envToRun) {
-    Write-Host "❌ Stage '$targetStageName' nie został znaleziony w release ID $releaseId"
-    exit 1
-}
-
-$envId = $envToRun.id
-Write-Host "✅ Znaleziono stage '$targetStageName' (Environment ID: $envId)"
-
-# Wyślij żądanie startujące ten konkretny stage
-$startUrl = "$org/$project/_apis/release/releases/$releaseId/environments/$envId?api-version=7.0"
-$body = @{
-    status = "inProgress"
-} | ConvertTo-Json
-
-$response = Invoke-RestMethod -Uri $startUrl -Headers $headers -Method Patch -Body $body
-
-Write-Host "🚀 Stage '$targetStageName' został uruchomiony!"
