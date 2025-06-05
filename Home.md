@@ -1,34 +1,8 @@
-# Zmienna środowiskowa z tokenem systemowym DevOps
-$token = $env:SYSTEM_ACCESSTOKEN
-
-# Parametry pipeline'u, który chcesz wywołać
-$pipelineId = 1234                       # ID pipeline'u
-$org = "twoja-organizacja"              # np. "myorg"
-$project = "twoj-projekt"               # np. "MyProject"
-$branch = "refs/heads/main"             # lub inna gałąź
-
-# Endpoint
-$uri = "https://dev.azure.com/$org/$project/_apis/pipelines/$pipelineId/runs?api-version=7.1-preview.1"
-
-# Treść żądania
-$body = @{
-    resources = @{
-        repositories = @{
-            self = @{
-                refName = $branch
-            }
-        }
-    }
-} | ConvertTo-Json -Depth 10
-
-# Nagłówki z tokenem
-$headers = @{
-    Authorization = "Bearer $token"
-    "Content-Type" = "application/json"
+# Konwersja parametru na tablicę (obsługa wszystkich przypadków)
+[array]$modelsArray = if ($OmmitedModels -eq "") {
+    @()  # Pusta tablica gdy brak wartości
+} elseif ($OmmitedModels -notlike "*,*") {
+    ,$OmmitedModels  # Pojedyncza wartość jako 1-elementowa tablica
+} else {
+    $OmmitedModels -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
 }
-
-# Wysłanie żądania
-$response = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Body $body
-
-# Wyświetlenie odpowiedzi
-$response
