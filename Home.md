@@ -1,30 +1,83 @@
-using Azure.Identity;
-using Azure.Storage.Queues;
+using Microsoft.AnalysisServices;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
-public async Task Run()
+public class AnalysisServicesHelper
 {
-    // Dane z rejestracji aplikacji
-    string tenantId = "twoj-tenant-id"; // ID katalogu Azure AD
-    string clientId = "twój-app-id";    // Application (Client) ID
-    string clientSecret = "twój-secret"; 
+    private readonly string _serverName;
 
-    // Utwórz ClientSecretCredential
-    var credential = new ClientSecretCredential(
-        tenantId, 
-        clientId, 
-        clientSecret
-    );
-
-    // Połącz się z kolejką używając Azure AD
-    var queueClient = new QueueClient(
-        new Uri("https://twojekonto.queue.core.windows.net/twojakolejka"),
-        credential
-    );
-
-    // Przykład: Odczyt wiadomości
-    var messages = await queueClient.ReceiveMessagesAsync(maxMessages: 10);
-    foreach (var message in messages.Value)
+    public AnalysisServicesHelper(string serverName)
     {
-        Console.WriteLine($"Message: {message.MessageText}");
+        _serverName = serverName;
     }
+
+    // Metoda do testowania połączenia
+    public bool TestConnection()
+    {
+        try
+        {
+            using (var server = new Server())
+            {
+                server.Connect(_serverName);
+                return server.Connected;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd połączenia: {ex.Message}");
+            return false;
+        }
+    }
+}
+
+
+public List<ModelInfo> GetAvailableModels()
+{
+    var models = new List<ModelInfo>();
+
+    using (var server = new Server())
+    {
+        try
+        {
+            // Nawiązanie połączenia
+            server.Connect(_serverName);
+
+            // Pobranie wszystkich baz danych (modeli)
+            foreach (Database db in server.Databases)
+            {
+                // Pomijamy systemowe bazy danych
+                if (db.Name.StartsWith("$")) continue;
+
+                models.Add(new ModelInfo
+                {
+                    Name = db.Name,
+                    CreatedTimestamp = db.CreatedTimestamp,
+                    LastUpdate = db.LastUpdate,
+                    SizeInMB = db.EstimatedSize / (1024 * 1024),
+                    CompatibilityLevel = db.CompatibilityLevel
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd podczas pobierania modeli: {ex.Message}");
+        }
+        finally
+        {
+            if (server.Connected)
+                server.Disconnect();
+        }
+    }
+
+    return models.OrderBy(m => m.Name).ToList();
+}
+
+public class ModelInfo
+{
+    public string Name { get; set; }
+    public DateTime CreatedTimestamp { get; set; }
+    public DateTime LastUpdate { get; set; }
+    public double SizeInMB { get; set; }
+    public int CompatibilityLevel { get; set; }
 }
