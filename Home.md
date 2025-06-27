@@ -1,83 +1,19 @@
-using Microsoft.AnalysisServices;
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Data;
 
-public class AnalysisServicesHelper
+class Program
 {
-    private readonly string _serverName;
-
-    public AnalysisServicesHelper(string serverName)
+    static void Main()
     {
-        _serverName = serverName;
-    }
-
-    // Metoda do testowania połączenia
-    public bool TestConnection()
-    {
-        try
+        string connString = "Provider=MSOLAP;Data Source=localhost;Initial Catalog=ModelName;";
+        using (var conn = new System.Data.OleDb.OleDbConnection(connString))
         {
-            using (var server = new Server())
+            conn.Open();
+            DataTable databases = conn.GetSchema("DBSCHEMA_CATALOGS");
+            foreach (DataRow row in databases.Rows)
             {
-                server.Connect(_serverName);
-                return server.Connected;
+                Console.WriteLine("Model (Database): " + row["CATALOG_NAME"]);
             }
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Błąd połączenia: {ex.Message}");
-            return false;
-        }
     }
-}
-
-
-public List<ModelInfo> GetAvailableModels()
-{
-    var models = new List<ModelInfo>();
-
-    using (var server = new Server())
-    {
-        try
-        {
-            // Nawiązanie połączenia
-            server.Connect(_serverName);
-
-            // Pobranie wszystkich baz danych (modeli)
-            foreach (Database db in server.Databases)
-            {
-                // Pomijamy systemowe bazy danych
-                if (db.Name.StartsWith("$")) continue;
-
-                models.Add(new ModelInfo
-                {
-                    Name = db.Name,
-                    CreatedTimestamp = db.CreatedTimestamp,
-                    LastUpdate = db.LastUpdate,
-                    SizeInMB = db.EstimatedSize / (1024 * 1024),
-                    CompatibilityLevel = db.CompatibilityLevel
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Błąd podczas pobierania modeli: {ex.Message}");
-        }
-        finally
-        {
-            if (server.Connected)
-                server.Disconnect();
-        }
-    }
-
-    return models.OrderBy(m => m.Name).ToList();
-}
-
-public class ModelInfo
-{
-    public string Name { get; set; }
-    public DateTime CreatedTimestamp { get; set; }
-    public DateTime LastUpdate { get; set; }
-    public double SizeInMB { get; set; }
-    public int CompatibilityLevel { get; set; }
 }
