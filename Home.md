@@ -1,34 +1,19 @@
-// === KOLUMNY ===
-Console.WriteLine("\n=== KOLUMNY ===");
+Console.WriteLine("\n=== ATRYBUTY (widoczne kolumny) ===");
 
-using (var colCmd = new OleDbCommand("SELECT * FROM $SYSTEM.TMSCHEMA_COLUMNS", conn))
-using (var colReader = colCmd.ExecuteReader())
+using (var cmd = new OleDbCommand("SELECT * FROM $SYSTEM.TMSCHEMA_COLUMNS", conn))
+using (var reader = cmd.ExecuteReader())
 {
-    // Wypisz wszystkie dostępne kolumny (diagnostycznie)
-    Console.WriteLine("\nDostępne kolumny w TMSCHEMA_COLUMNS:");
-    for (int i = 0; i < colReader.FieldCount; i++)
+    while (reader.Read())
     {
-        Console.WriteLine($" - {colReader.GetName(i)}");
-    }
-    Console.WriteLine();
-
-    while (colReader.Read())
-    {
-        string colName = "(Unknown)";
-        try
+        bool isHidden = reader["IsHidden"] != DBNull.Value && Convert.ToBoolean(reader["IsHidden"]);
+        if (!isHidden) // tylko widoczne kolumny
         {
-            colName = colReader["Name"]?.ToString()
-                   ?? colReader["ColumnName"]?.ToString()
-                   ?? "(Unnamed)";
-        }
-        catch (IndexOutOfRangeException)
-        {
-            Console.WriteLine("⚠️ Brak kolumny 'Name' ani 'ColumnName'.");
-        }
+            int tableId = Convert.ToInt32(reader["TableID"]);
+            string tableName = tableMap.ContainsKey(tableId) ? tableMap[tableId] : "Unknown";
+            string columnName = reader["Name"].ToString();
+            string dataType = reader["DataType"].ToString();
 
-        int tableId = Convert.ToInt32(colReader["TableID"]);
-        string tableName = tableMap.ContainsKey(tableId) ? tableMap[tableId] : "Unknown";
-
-        Console.WriteLine($"Column: {colName} in Table: {tableName}");
+            Console.WriteLine($"Atrybut: {columnName} w tabeli: {tableName} (Typ: {dataType})");
+        }
     }
 }
