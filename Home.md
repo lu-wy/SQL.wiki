@@ -1,30 +1,15 @@
-using System;
-using System.Data;
-using System.Data.OleDb;
-
-class Program
+using (var conn = new OleDbConnection(connString))
 {
-    static void Main()
+    conn.Open();
+
+    string query = "SELECT * FROM $SYSTEM.DBSCHEMA_CATALOGS";
+
+    using (var cmd = new OleDbCommand(query, conn))
+    using (var reader = cmd.ExecuteReader())
     {
-        string connString = 
-            "Provider=MSOLAP;" +
-            "Data Source=localhost;" +  // lub serwer SSAS
-            "Initial Catalog=ModelName;"; // nazwa modelu tabular
-
-        using (var conn = new OleDbConnection(connString))
+        while (reader.Read())
         {
-            conn.Open();
-
-            string query = "SELECT * FROM $SYSTEM.TMSCHEMA_TABLES";
-
-            using (var cmd = new OleDbCommand(query, conn))
-            using (var reader = cmd.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    Console.WriteLine($"Table: {reader["Name"]}");
-                }
-            }
+            Console.WriteLine($"Model (Database): {reader["CATALOG_NAME"]}");
         }
     }
 }
