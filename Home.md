@@ -1,21 +1,16 @@
- // === Generuj DAX Query SELECTCOLUMNS dla każdej tabeli ===
-            Console.WriteLine("\n=== DAX Query SELECT dla każdej tabeli ===");
-            foreach (var kvp in tableMap)
+
+            var columnMap = new Dictionary<int, List<string>>();
+            using (var colCmd = new OleDbCommand("SELECT * FROM $SYSTEM.TMSCHEMA_COLUMNS", conn))
+            using (var colReader = colCmd.ExecuteReader())
             {
-                int tableId = kvp.Key;
-                string tableName = kvp.Value;
-
-                if (!columnMap.ContainsKey(tableId))
-                    continue;
-
-                var columns = columnMap[tableId];
-
-                string daxQuery = $"EVALUATE SELECTCOLUMNS ( '{tableName}'";
-                foreach (var col in columns)
+                while (colReader.Read())
                 {
-                    daxQuery += $", \"{col}\", '{tableName}'[{col}]";
-                }
-                daxQuery += " )";
+                    int tableId = Convert.ToInt32(colReader["TableID"]);
+                    string columnName = colReader["ExplicitName"].ToString();
 
-                Console.WriteLine($"\n-- Query for {tableName}:\n{daxQuery}");
+                    if (!columnMap.ContainsKey(tableId))
+                        columnMap[tableId] = new List<string>();
+
+                    columnMap[tableId].Add(columnName);
+                }
             }
