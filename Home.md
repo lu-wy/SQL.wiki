@@ -1,45 +1,22 @@
-using System;
-using System.Data;
-using System.Data.OleDb;
+using System.Threading.Tasks;
 
-class Program
+namespace DataComparisonTests
 {
-    static void Main()
+    /// <summary>
+    /// Interfejs dostawcy danych do testów porównawczych
+    /// </summary>
+    public interface IDataProvider
     {
-        string connString = "Provider=MSOLAP;Data Source=localhost;Initial Catalog=TwojModel;";
-        string daxQuery = @"
-EVALUATE
-SUMMARIZECOLUMNS(
-    'Sales'[Product],
-    'Sales'[Date],
-    ""Total Sales"", [Total Sales],
-    ""Units Sold"", [Units Sold]
-)";
-
-        using (var conn = new OleDbConnection(connString))
-        {
-            conn.Open();
-
-            using (var cmd = new OleDbCommand(daxQuery, conn))
-            using (var reader = cmd.ExecuteReader())
-            {
-                // Pobieranie nagłówków kolumn
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    Console.Write(reader.GetName(i) + "\t");
-                }
-                Console.WriteLine();
-
-                // Pobieranie danych
-                while (reader.Read())
-                {
-                    for (int i = 0; i < reader.FieldCount; i++)
-                    {
-                        Console.Write(reader[i] + "\t");
-                    }
-                    Console.WriteLine();
-                }
-            }
-        }
+        /// <summary>
+        /// Pobiera dane asynchronicznie na podstawie zapytania
+        /// </summary>
+        /// <param name="query">Zapytanie specyficzne dla danego providera</param>
+        /// <returns>Dane w postaci stringa</returns>
+        Task<string> GetDataAsync(string query);
+        
+        /// <summary>
+        /// Typ providera (np. "API", "DB", "DAX")
+        /// </summary>
+        string ProviderType { get; }
     }
 }
