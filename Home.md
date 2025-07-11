@@ -1,14 +1,28 @@
-public class AzureQueueService
+using Dapper;
+using System.Data.SqlClient;
+
+public static class AbcLogger
 {
-    public async Task<string?> GetMessageAsync()
+    private static readonly string _connString = "Data Source=...;Initial Catalog=...;Integrated Security=True;";
+
+    public static async Task LogAsync(Abc log)
     {
-        // Połącz z Azure Storage Queue i odczytaj wiadomość
-        // Uproszczone - w rzeczywistości użyj Azure.Storage.Queues
-        return "Mock message";
+        using var conn = new SqlConnection(_connString);
+        await conn.ExecuteAsync("InsertLog",
+            new
+            {
+                log.Timestamp,
+                log.Level,
+                log.Message,
+                log.Exception
+            },
+            commandType: System.Data.CommandType.StoredProcedure);
     }
 
-    public async Task DeleteMessageAsync(string message)
-    {
-        // Usuń wiadomość z kolejki
-    }
+    // Dla wygody:
+    public static Task InfoAsync(string message) =>
+        LogAsync(new Abc { Level = "INFO", Message = message });
+
+    public static Task ErrorAsync(string message, Exception? ex = null) =>
+        LogAsync(new Abc { Level = "ERROR", Message = message, Exception = ex?.ToString() });
 }
