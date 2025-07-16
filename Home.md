@@ -1,28 +1,34 @@
-using Dapper;
-using System.Data.SqlClient;
+using System;
+using System.IO;
+using System.IO.Compression;
 
-public static class AbcLogger
+class Program
 {
-    private static readonly string _connString = "Data Source=...;Initial Catalog=...;Integrated Security=True;";
-
-    public static async Task LogAsync(Abc log)
+    static void Main()
     {
-        using var conn = new SqlConnection(_connString);
-        await conn.ExecuteAsync("InsertLog",
-            new
-            {
-                log.Timestamp,
-                log.Level,
-                log.Message,
-                log.Exception
-            },
-            commandType: System.Data.CommandType.StoredProcedure);
+        // 1. Ścieżki do plików źródłowych i folderu docelowego
+        string sourceFile1 = @"C:\Temp\file1.txt";
+        string sourceFile2 = @"C:\Temp\file2.txt";
+        string destinationFolder = @"C:\Temp\NewFolder";
+        string zipPath = @"C:\Temp\Archive.zip";
+
+        try
+        {
+            // 2. Utwórz folder, jeśli nie istnieje
+            Directory.CreateDirectory(destinationFolder);
+
+            // 3. Skopiuj pliki do nowego folderu
+            File.Copy(sourceFile1, Path.Combine(destinationFolder, Path.GetFileName(sourceFile1)), true);
+            File.Copy(sourceFile2, Path.Combine(destinationFolder, Path.GetFileName(sourceFile2)), true);
+
+            // 4. Spakuj folder do ZIP
+            ZipFile.CreateFromDirectory(destinationFolder, zipPath);
+
+            Console.WriteLine("Operacja zakończona pomyślnie!");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd: {ex.Message}");
+        }
     }
-
-    // Dla wygody:
-    public static Task InfoAsync(string message) =>
-        LogAsync(new Abc { Level = "INFO", Message = message });
-
-    public static Task ErrorAsync(string message, Exception? ex = null) =>
-        LogAsync(new Abc { Level = "ERROR", Message = message, Exception = ex?.ToString() });
 }
