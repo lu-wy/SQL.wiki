@@ -1,33 +1,15 @@
-var grouped = y.Result.GroupBy(d => d.PackageId).ToList();
-
-// Lista, która będzie przechowywać finalne grupy paczek
-var finalGroups = new List<List<IGrouping<int, YourDataType>>>();
-
-// Tymczasowa lista dla aktualnej grupy paczek i licznik rekordów
-var currentGroup = new List<IGrouping<int, YourDataType>>();
-int currentCount = 0;
-
-foreach (var package in grouped)
-{
-    // Sprawdzamy czy dodanie kolejnej paczki nie przekroczy limitu
-    if (currentCount + package.Count() > 100000)
+var grupowaniePoPackageTypeIPotemPoId = mojaLista
+    .GroupBy(x => x.PackageType)  // 1. Grupujemy po typie paczki
+    .Select(grupaPackageType => new
     {
-        // Jeśli przekracza, dodajemy obecną grupę do finalnych grup
-        finalGroups.Add(currentGroup);
-        // Rozpoczynamy nową grupę
-        currentGroup = new List<IGrouping<int, YourDataType>>();
-        currentCount = 0;
-    }
-    
-    // Dodajemy paczkę do obecnej grupy
-    currentGroup.Add(package);
-    currentCount += package.Count();
-}
-
-// Dodajemy ostatnią grupę, jeśli nie jest pusta
-if (currentGroup.Any())
-{
-    finalGroups.Add(currentGroup);
-}
-
-// Teraz finalGroups zawiera listę grup paczek, gdzie każda grupa ma ≤100000 rekordów
+        PackageType = grupaPackageType.Key,  // Typ paczki (np. "A", "B", "C")
+        GrupyPoId = grupaPackageType         // 2. Wewnątrz każdego typu paczki grupujemy po Id
+            .GroupBy(x => x.Id)
+            .Select(grupaId => new
+            {
+                Id = grupaId.Key,            // Id grupy (np. 1, 2, 3)
+                Elementy = grupaId.ToList()  // Lista obiektów w danej grupie Id
+            })
+            .ToList()
+    })
+    .ToList();
