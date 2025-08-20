@@ -1,19 +1,35 @@
--- Najpierw tworzymy typ tabelaryczny
-CREATE TYPE IntList AS TABLE (Id INT);
-GO
+ public int UpdateStatusByIds(int status, IEnumerable<int> ids)
+    {
+        using (var connection = new SqlConnection(_connectionString))
+        {
+            connection.Open();
+            
+            // Tworzymy DataTable dla parametru TVP
+            var idsTable = new DataTable();
+            idsTable.Columns.Add("Id", typeof(int));
+            
+            foreach (var id in ids)
+            {
+                idsTable.Rows.Add(id);
+            }
 
--- Następnie procedurę
-CREATE PROCEDURE UpdateStatusByIdsTVP
-    @Status INT,
-    @Ids IntList READONLY
-AS
-BEGIN
-    SET NOCOUNT ON;
-    
-    UPDATE TwojaTabela
-    SET [Status] = @Status
-    WHERE [id] IN (SELECT Id FROM @Ids);
-    
-    SELECT @@ROWCOUNT AS RowsAffected;
-END
-GO
+            using (var command = new SqlCommand("UpdateStatusByIdsTVP", connection))
+            {
+                command.CommandType = CommandType.StoredProcedure;
+                
+                // Dodajemy parametry
+                command.Parameters.AddWithValue("@Status", status);
+                command.Parameters.Add(new SqlParameter
+                {
+                    ParameterName = "@Ids",
+                    SqlDbType = SqlDbType.Structured,
+                    TypeName = "dbo.IntList", // Nazwa typu w bazie
+                    Value = idsTable
+                });
+
+                // Wykonujemy procedurę
+                var rowsAffected = command.ExecuteNonQuery();
+                return rowsAffected;
+            }
+        }
+    }
