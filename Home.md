@@ -1,35 +1,29 @@
- public int UpdateStatusByIds(int status, IEnumerable<int> ids)
-    {
-        using (var connection = new SqlConnection(_connectionString))
+        // Tworzymy DataTable dla parametru TVP
+        var idsTable = new DataTable();
+        idsTable.Columns.Add("Id", typeof(int));
+        
+        foreach (var id in ids)
         {
-            connection.Open();
-            
-            // Tworzymy DataTable dla parametru TVP
-            var idsTable = new DataTable();
-            idsTable.Columns.Add("Id", typeof(int));
-            
-            foreach (var id in ids)
-            {
-                idsTable.Rows.Add(id);
-            }
+            idsTable.Rows.Add(id);
+        }
 
-            using (var command = new SqlCommand("UpdateStatusByIdsTVP", connection))
+        using (var command = new SqlCommand("UpdateStatusByIdsTVP", connection))
+        {
+            command.CommandType = CommandType.StoredProcedure;
+            
+            // Dodajemy parametry
+            command.Parameters.AddWithValue("@Status", status);
+            command.Parameters.Add(new SqlParameter
             {
-                command.CommandType = CommandType.StoredProcedure;
-                
-                // Dodajemy parametry
-                command.Parameters.AddWithValue("@Status", status);
-                command.Parameters.Add(new SqlParameter
-                {
-                    ParameterName = "@Ids",
-                    SqlDbType = SqlDbType.Structured,
-                    TypeName = "dbo.IntList", // Nazwa typu w bazie
-                    Value = idsTable
-                });
+                ParameterName = "@Ids",
+                SqlDbType = SqlDbType.Structured,
+                TypeName = "dbo.IntList", // Nazwa typu w bazie
+                Value = idsTable
+            });
 
-                // Wykonujemy procedurę
-                var rowsAffected = command.ExecuteNonQuery();
-                return rowsAffected;
-            }
+            // Wykonujemy procedurę
+            var rowsAffected = command.ExecuteNonQuery();
+            return rowsAffected;
         }
     }
+}
