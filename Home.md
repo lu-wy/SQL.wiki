@@ -1,50 +1,14 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.SqlClient;
+DECLARE @IdList AS IntList;
+DECLARE @RowsAffected INT;
 
-public class DatabaseService
-{
-    private readonly string _connectionString;
+-- Wstawiamy wartości
+INSERT INTO @IdList (Id) VALUES (1), (2), (3), (4), (5);
 
-    public DatabaseService(string connectionString)
-    {
-        _connectionString = connectionString;
-    }
+-- Wywołujemy procedurę z parametrem OUTPUT
+EXEC UpdateStatusByIdsTVP 
+    @Status = 2, 
+    @Ids = @IdList,
+    @RowsAffected = @RowsAffected OUTPUT;
 
-    public int UpdateStatusByIds(int status, IEnumerable<int> ids)
-    {
-        using (var connection = new SqlConnection(_connectionString))
-        {
-            connection.Open();
-            
-            // Tworzymy DataTable dla parametru TVP
-            var idsTable = new DataTable();
-            idsTable.Columns.Add("Id", typeof(int));
-            
-            foreach (var id in ids)
-            {
-                idsTable.Rows.Add(id);
-            }
-
-            using (var command = new SqlCommand("UpdateStatusByIdsTVP", connection))
-            {
-                command.CommandType = CommandType.StoredProcedure;
-                
-                // Dodajemy parametry
-                command.Parameters.AddWithValue("@Status", status);
-                command.Parameters.Add(new SqlParameter
-                {
-                    ParameterName = "@Ids",
-                    SqlDbType = SqlDbType.Structured,
-                    TypeName = "dbo.IntList", // Nazwa typu w bazie
-                    Value = idsTable
-                });
-
-                // Wykonujemy procedurę
-                var rowsAffected = command.ExecuteNonQuery();
-                return rowsAffected;
-            }
-        }
-    }
-}
+-- Wyświetlamy wynik
+SELECT @RowsAffected AS 'Liczba zaktualizowanych wierszy';
