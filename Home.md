@@ -1,50 +1,24 @@
-public int UpdateStatusByIds(int status, IEnumerable<int> ids)
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+public class Contract
 {
-    using var connection = new SqlConnection(_connectionString);
-    connection.Open();
-    
-    // TRANSACJA - wszystkie operacje albo się powiodą, albo żadna
-    using var transaction = connection.BeginTransaction();
-    
-    try
-    {
-        var idsTable = new DataTable();
-        idsTable.Columns.Add("Id", typeof(int));
-        
-        foreach (var id in ids)
-        {
-            idsTable.Rows.Add(id);
-        }
+    [JsonPropertyName("packageElementList")]
+    public List<PackageElement> PackageElementList { get; set; } = new List<PackageElement>();
 
-        using var command = new SqlCommand("UpdateStatusByIdsTVP", connection, transaction);
-        command.CommandType = CommandType.StoredProcedure;
-        
-        command.Parameters.AddWithValue("@Status", status);
-        command.Parameters.Add(new SqlParameter
-        {
-            ParameterName = "@Ids",
-            SqlDbType = SqlDbType.Structured,
-            TypeName = "dbo.IntList",
-            Value = idsTable
-        });
+    [JsonPropertyName("packageType")]
+    public string PackageType { get; set; }
+}
 
-        var outputParam = new SqlParameter
-        {
-            ParameterName = "@RowsAffected",
-            SqlDbType = SqlDbType.Int,
-            Direction = ParameterDirection.Output
-        };
-        command.Parameters.Add(outputParam);
+public class PackageElement
+{
+    [JsonPropertyName("dateTime")]
+    public DateTime DateTime { get; set; }
 
-        command.ExecuteNonQuery();
-        
-        transaction.Commit(); // ZATWIERDZAMY transakcję
-        
-        return (int)outputParam.Value;
-    }
-    catch
-    {
-        transaction.Rollback(); // WYCOFUJEMY w przypadku błędu
-        throw;
-    }
+    [JsonPropertyName("packageId")]
+    public string PackageId { get; set; }
+
+    [JsonPropertyName("packageImportGuid")]
+    public string PackageImportGuid { get; set; }
 }
