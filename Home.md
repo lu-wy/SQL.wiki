@@ -1,24 +1,26 @@
-using System;
-using System.Collections.Generic;
-using System.Text.Json.Serialization;
-
-public class Contract
+var values = properties.Select(p =>
 {
-    [JsonPropertyName("packageElementList")]
-    public List<PackageElement> PackageElementList { get; set; } = new List<PackageElement>();
+    object? value = p.GetValue(item);
+    if (value == null) return "\"\"";
 
-    [JsonPropertyName("packageType")]
-    public string PackageType { get; set; }
-}
+    string stringValue;
+    // Sprawdź typ i sformatuj odpowiednio
+    if (value is DateTime dateTimeValue)
+    {
+        stringValue = dateTimeValue.ToString("yyyy-MM-dd HH:mm:ss");
+    }
+    else if (value is DateTime? nullableDateTime && nullableDateTime.HasValue)
+    {
+        stringValue = nullableDateTime.Value.ToString("yyyy-MM-dd HH:mm:ss");
+    }
+    else
+    {
+        // Dla wszystkich innych typów użyj standardowego ToString()
+        stringValue = value.ToString();
+    }
 
-public class PackageElement
-{
-    [JsonPropertyName("dateTime")]
-    public DateTime DateTime { get; set; }
+    // Zabezpiecz cudzysłowy i zwróć
+    return $"\"{stringValue.Replace("\"", "\"\"")}\"";
+});
 
-    [JsonPropertyName("packageId")]
-    public string PackageId { get; set; }
-
-    [JsonPropertyName("packageImportGuid")]
-    public string PackageImportGuid { get; set; }
-}
+csv.AppendLine(string.Join(valueSeparator, values) + lineSeparator);
