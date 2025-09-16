@@ -56,15 +56,19 @@ public class DbHelper
             {
                 cmd.CommandType = CommandType.StoredProcedure;
 
-                // 2. Dodajemy parametr typu UDT
-                var param = cmd.Parameters.AddWithValue("@data", table);
-                param.SqlDbType = SqlDbType.Structured;
-                param.TypeName = UDTName;
+                // 2. Parametr UDT
+                var dataParam = cmd.Parameters.AddWithValue("@data", table);
+                dataParam.SqlDbType = SqlDbType.Structured;
+                dataParam.TypeName = UDTName;
+
+                // 3. Parametr OUTPUT
+                var outputParam = cmd.Parameters.Add("@RowsAffected", SqlDbType.Int);
+                outputParam.Direction = ParameterDirection.Output;
 
                 try
                 {
-                    object result = await cmd.ExecuteScalarAsync();
-                    rowsInserted = Convert.ToInt32(result);
+                    await cmd.ExecuteNonQueryAsync();
+                    rowsInserted = (int)(outputParam.Value ?? 0);
                     transaction.Commit();
                 }
                 catch
