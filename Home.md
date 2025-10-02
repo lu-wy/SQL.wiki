@@ -1,84 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.SqlClient;
-using System.Linq;
-using System.Reflection;
-using System.Threading.Tasks;
+Data ingestion architecture with SSIS – How does AOS optimize the process of pulling data? Where are the main limits enforced – at the AOS level, FnO itself, or globally across the environment?
 
-public class DbHelper
-{
-    public async Task<int> BulkInsertAsync<T>(
-        List<T> xyz,
-        string connectionString,
-        string procedureName,
-        string UDTName,
-        IEnumerable<string>? excludedProperties = null)
-    {
-        if (xyz == null || xyz.Count == 0)
-            return 0;
+SSIS package errors – What are the most common root causes of failures in SSIS packages when integrating with FnO?
 
-        excludedProperties ??= Enumerable.Empty<string>();
-        var excludedSet = new HashSet<string>(
-            excludedProperties,
-            StringComparer.OrdinalIgnoreCase);
+Pool warm-up – How exactly is the service pool initialized or "warmed up" during imports, and what factors influence the startup performance?
 
-        // 1. Tworzymy DataTable na podstawie typu T
-        DataTable table = new DataTable();
+Import configuration optimization – Which configuration options, variables, and properties have the biggest impact on performance, and where should they be applied (SSIS side vs. FnO side)?
 
-        PropertyInfo[] props = typeof(T)
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => !excludedSet.Contains(p.Name))
-            .ToArray();
+ImportFromPackageAsync rate limits – Are there specific throttling or rate-limiting considerations when using ImportFromPackageAsync? For large datasets, is it better to import one large file (e.g., ~1 GB) or split the data into smaller files with intervals between imports?
 
-        foreach (var prop in props)
-        {
-            Type propType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-            table.Columns.Add(prop.Name, propType);
-        }
-
-        foreach (var item in xyz)
-        {
-            var values = new object[props.Length];
-            for (int i = 0; i < props.Length; i++)
-                values[i] = props[i].GetValue(item) ?? DBNull.Value;
-            table.Rows.Add(values);
-        }
-
-        int rowsInserted = 0;
-
-        using (var conn = new SqlConnection(connectionString))
-        {
-            await conn.OpenAsync();
-
-            using (var transaction = conn.BeginTransaction())
-            using (var cmd = new SqlCommand(procedureName, conn, transaction))
-            {
-                cmd.CommandType = CommandType.StoredProcedure;
-
-                // 2. Parametr UDT
-                var dataParam = cmd.Parameters.AddWithValue("@data", table);
-                dataParam.SqlDbType = SqlDbType.Structured;
-                dataParam.TypeName = UDTName;
-
-                // 3. Parametr OUTPUT
-                var outputParam = cmd.Parameters.Add("@RowsAffected", SqlDbType.Int);
-                outputParam.Direction = ParameterDirection.Output;
-
-                try
-                {
-                    await cmd.ExecuteNonQueryAsync();
-                    rowsInserted = (int)(outputParam.Value ?? 0);
-                    transaction.Commit();
-                }
-                catch
-                {
-                    transaction.Rollback();
-                    throw;
-                }
-            }
-        }
-
-        return rowsInserted;
-    }
-}
+Staging performance – Why can the staging step take so long? What exactly happens under the hood during staging, and what row-level validations are performed that impact processing time?
