@@ -1,77 +1,17 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.OleDb;
-using System.Reflection;
-using System.Threading.Tasks;
-
-public static class DaxQueryExecutor
-{
-    public static async Task<List<T>> ExecuteDaxQueryAsync<T>(
-        string connectionString,
-        string daxQuery,
-        Dictionary<string, string>? columnMappings = null,
-        Func<IDataReader, T>? customMapper = null
-    ) where T : new()
-    {
-        var results = new List<T>();
-
-        using var connection = new OleDbConnection(connectionString);
-        using var command = new OleDbCommand(daxQuery, connection);
-
-        await connection.OpenAsync().ConfigureAwait(false);
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-
-        if (reader == null)
-            return results;
-
-        // 🔹 Jeśli użytkownik przekazał custom mapper, użyj go
-        if (customMapper != null)
+if (response != null)
         {
-            while (await reader.ReadAsync().ConfigureAwait(false))
-                results.Add(customMapper(reader));
-
-            return results;
-        }
-
-        // 🔹 Standardowe mapowanie przez refleksję
-        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        while (await reader.ReadAsync().ConfigureAwait(false))
-        {
-            T item = new T();
-
-            foreach (var prop in properties)
+            // 🔹 Jeżeli podano customMapper, zastosuj go
+            if (customMapper != null)
             {
-                string columnName = prop.Name;
-                if (columnMappings != null && columnMappings.ContainsKey(prop.Name))
-                    columnName = columnMappings[prop.Name];
-
-                for (int i = 0; i < reader.FieldCount; i++)
+                foreach (var item in response)
                 {
-                    if (string.Equals(reader.GetName(i), columnName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                        if (value != null && prop.CanWrite)
-                        {
-                            var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                            try
-                            {
-                                prop.SetValue(item, Convert.ChangeType(value, targetType));
-                            }
-                            catch
-                            {
-                                // ignoruj błędy konwersji
-                            }
-                        }
-                        break;
-                    }
+                    results.Add(customMapper(item));
                 }
             }
-
-            results.Add(item);
+            else
+            {
+                results.AddRange(response);
+            }
         }
 
         return results;
-    }
-}
