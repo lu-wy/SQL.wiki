@@ -1,62 +1,33 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.OleDb;
-using System.Reflection;
-using System.Threading.Tasks;
-
-public static class OleDbQueryExecutor
+private static List<T> SafeDeserialize<T>(string json)
 {
-    public static async Task<List<T>> ExecuteQueryAsync<T>(
-        string connectionString,
-        string query,
-        Func<T, T>? customMapper = null, // <-- przyjmujemy T
-        Dictionary<string, string>? columnMappings = null
-    ) where T : new()
+    if (string.IsNullOrWhiteSpace(json))
+        return new List<T>();
+
+    json = json.Trim();
+
+    try
     {
-        var results = new List<T>();
-
-        using var connection = new OleDbConnection(connectionString);
-        using var command = new OleDbCommand(query, connection);
-
-        await connection.OpenAsync().ConfigureAwait(false);
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-
-        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        while (await reader.ReadAsync().ConfigureAwait(false))
+        if (json.StartsWith("["))
         {
-            // 🔹 Utwórz obiekt T z readera
-            T item = new T();
-            foreach (var prop in properties)
-            {
-                string columnName = prop.Name;
-                if (columnMappings != null && columnMappings.ContainsKey(prop.Name))
-                    columnName = columnMappings[prop.Name];
-
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    if (string.Equals(reader.GetName(i), columnName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                        if (value != null && prop.CanWrite)
-                        {
-                            var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                            try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
-                            catch { }
-                        }
-                        break;
-                    }
-                }
-            }
-
-            // 🔹 Zastosuj mapper jeśli podany
-            if (customMapper != null)
-                item = customMapper(item);
-
-            results.Add(item);
+            // JSON jest listą
+            var list = JsonConvert.DeserializeObject<List<T>>(json);
+            return list ?? new List<T>();
         }
-
-        return results;
+        else if (json.StartsWith("{"))
+        {
+            // JSON jest pojedynczym obiektem
+            var single = JsonConvert.DeserializeObject<T>(json);
+            return single != null ? new List<T> { single } : new List<T>();
+        }
+        else
+        {
+            // Niepoprawny JSON → zwracamy pustą listę
+            return new List<T>();
+        }
+    }
+    catch
+    {
+        // W razie błędu deserializacji → pusty wynik
+        return new List<T>();
     }
 }
