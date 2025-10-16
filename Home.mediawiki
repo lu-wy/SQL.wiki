@@ -1,17 +1,41 @@
-if (response != null)
-        {
-            // 🔹 Jeżeli podano customMapper, zastosuj go
-            if (customMapper != null)
-            {
-                foreach (var item in response)
-                {
-                    results.Add(customMapper(item));
-                }
-            }
-            else
-            {
-                results.AddRange(response);
-            }
-        }
+public static async Task<List<T>> ExecuteQueryAsync<T>(
+    string inputSource,      
+    Func<T, T>? customMapper = null
+)
+{
+    var results = new List<T>();
 
-        return results;
+    using var client = new HttpClient();
+    var responseMessage = await client.GetAsync(inputSource);
+    responseMessage.EnsureSuccessStatusCode();
+
+    string json = await responseMessage.Content.ReadAsStringAsync();
+
+    List<T>? responseList = null;
+
+    try
+    {
+        responseList = JsonConvert.DeserializeObject<List<T>>(json);
+    }
+    catch
+    {
+        var single = JsonConvert.DeserializeObject<T>(json);
+        responseList = new List<T>();
+        if (single != null) responseList.Add(single);
+    }
+
+    if (responseList != null)
+    {
+        if (customMapper != null)
+        {
+            foreach (var item in responseList)
+                results.Add(customMapper(item));
+        }
+        else
+        {
+            results.AddRange(responseList);
+        }
+    }
+
+    return results;
+}
