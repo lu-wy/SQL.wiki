@@ -3,10 +3,11 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.OleDb;
 using System.Reflection;
+using System.Threading.Tasks;
 
 public static class DaxQueryExecutor
 {
-    public static List<T> ExecuteDaxQuery<T>(
+    public static async Task<List<T>> ExecuteDaxQueryAsync<T>(
         string connectionString,
         string daxQuery,
         Dictionary<string, string>? columnMappings = null,
@@ -18,8 +19,8 @@ public static class DaxQueryExecutor
         using var connection = new OleDbConnection(connectionString);
         using var command = new OleDbCommand(daxQuery, connection);
 
-        connection.Open();
-        using var reader = command.ExecuteReader();
+        await connection.OpenAsync().ConfigureAwait(false);
+        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
 
         if (reader == null)
             return results;
@@ -27,7 +28,7 @@ public static class DaxQueryExecutor
         // 🔹 Jeśli użytkownik przekazał custom mapper, użyj go
         if (customMapper != null)
         {
-            while (reader.Read())
+            while (await reader.ReadAsync().ConfigureAwait(false))
                 results.Add(customMapper(reader));
 
             return results;
@@ -36,7 +37,7 @@ public static class DaxQueryExecutor
         // 🔹 Standardowe mapowanie przez refleksję
         var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
-        while (reader.Read())
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
             T item = new T();
 
