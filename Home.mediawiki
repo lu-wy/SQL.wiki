@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
+using System.Data.OleDb;
 using System.Reflection;
-using Microsoft.AnalysisServices.AdomdClient;
 
 public static class DaxQueryExecutor
 {
@@ -9,17 +10,21 @@ public static class DaxQueryExecutor
         string connectionString,
         string daxQuery,
         Dictionary<string, string>? columnMappings = null,
-        Func<AdomdDataReader, T>? customMapper = null
+        Func<IDataReader, T>? customMapper = null
     ) where T : new()
     {
         var results = new List<T>();
 
-        using var connection = new AdomdConnection(connectionString);
+        using var connection = new OleDbConnection(connectionString);
+        using var command = new OleDbCommand(daxQuery, connection);
+
         connection.Open();
-        using var command = new AdomdCommand(daxQuery, connection);
         using var reader = command.ExecuteReader();
 
-        // 🔸 Jeśli użytkownik podał własny mapper — używamy go
+        if (reader == null)
+            return results;
+
+        // 🔹 Jeśli użytkownik przekazał custom mapper, użyj go
         if (customMapper != null)
         {
             while (reader.Read())
@@ -28,7 +33,7 @@ public static class DaxQueryExecutor
             return results;
         }
 
-        // 🔸 W przeciwnym wypadku — używamy refleksji i (opcjonalnie) columnMappings
+        // 🔹 Standardowe mapowanie przez refleksję
         var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
         while (reader.Read())
@@ -37,7 +42,6 @@ public static class DaxQueryExecutor
 
             foreach (var prop in properties)
             {
-                // Ustal nazwę kolumny (z mapowania lub z nazwy właściwości)
                 string columnName = prop.Name;
                 if (columnMappings != null && columnMappings.ContainsKey(prop.Name))
                     columnName = columnMappings[prop.Name];
@@ -56,7 +60,7 @@ public static class DaxQueryExecutor
                             }
                             catch
                             {
-                                // Pomijamy błędy konwersji
+                                // ignoruj błędy konwersji
                             }
                         }
                         break;
