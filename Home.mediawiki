@@ -1,47 +1,60 @@
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
+using System.Data;
+using System.Data.OleDb;
+using System.Reflection;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 
-public static class ApiQueryExecutor
+public static class OleDbQueryExecutor
 {
     public static async Task<List<T>> ExecuteQueryAsync<T>(
-        string inputSource,           // URL API
-        Func<T, T>? customMapper = null // opcjonalny mapper po deserializacji
-    )
+        string connectionString,
+        string query,
+        Func<T, T>? customMapper = null, // <-- przyjmujemy T
+        Dictionary<string, string>? columnMappings = null
+    ) where T : new()
     {
         var results = new List<T>();
 
-        using var client = new HttpClient();
-        var responseMessage = await client.GetAsync(inputSource);
-        responseMessage.EnsureSuccessStatusCode();
+        using var connection = new OleDbConnection(connectionString);
+        using var command = new OleDbCommand(query, connection);
 
-        string json = await responseMessage.Content.ReadAsStringAsync();
+        await connection.OpenAsync().ConfigureAwait(false);
+        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
 
-        List<T> responseList;
+        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
-        try
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
-            // Spróbuj od razu z listą
-            responseList = JsonConvert.DeserializeObject<List<T>>(json) ?? new List<T>();
-        }
-        catch
-        {
-            // Jeśli JSON to pojedynczy obiekt
-            var single = JsonConvert.DeserializeObject<T>(json);
-            responseList = single != null ? new List<T> { single } : new List<T>();
-        }
+            // 🔹 Utwórz obiekt T z readera
+            T item = new T();
+            foreach (var prop in properties)
+            {
+                string columnName = prop.Name;
+                if (columnMappings != null && columnMappings.ContainsKey(prop.Name))
+                    columnName = columnMappings[prop.Name];
 
-        // Zastosuj mapper jeśli podany
-        if (customMapper != null)
-        {
-            foreach (var item in responseList)
-                results.Add(customMapper(item));
-        }
-        else
-        {
-            results.AddRange(responseList);
+                for (int i = 0; i < reader.FieldCount; i++)
+                {
+                    if (string.Equals(reader.GetName(i), columnName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                        if (value != null && prop.CanWrite)
+                        {
+                            var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+                            try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
+                            catch { }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // 🔹 Zastosuj mapper jeśli podany
+            if (customMapper != null)
+                item = customMapper(item);
+
+            results.Add(item);
         }
 
         return results;
