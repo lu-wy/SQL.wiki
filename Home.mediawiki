@@ -1,39 +1,49 @@
-using System.Dynamic;
-using System.Net.Http;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-
-public static class ApiQueryExecutor
-{
-    public static async Task<List<ExpandoObject>> ExecuteApiQueryAsync(
-        string url,
-        Func<ExpandoObject, ExpandoObject>? customMapper = null
-    )
-    {
-        var results = new List<ExpandoObject>();
+var results = new List<T>();
 
         using var client = new HttpClient();
-        var response = await client.GetAsync(url);
+        var response = await client.GetAsync(url).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
-        string json = await response.Content.ReadAsStringAsync();
+        string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
-        JToken token = JToken.Parse(json);
+        // 🔹 Bezpiecznie rozpoznaj format JSON
+        JToken token;
+        try
+        {
+            token = JToken.Parse(json);
+        }
+        catch
+        {
+            // niepoprawny JSON
+            return results;
+        }
 
-        // JSON może być tablicą lub pojedynczym obiektem
+        // Jeśli to pojedynczy obiekt, zamień na tablicę jednoelementową
         if (token is JObject)
             token = new JArray(token);
 
         foreach (var itemToken in token)
         {
-            dynamic item = new ExpandoObject();
-            var dict = (IDictionary<string, object>)item;
+            T item;
 
-            foreach (var prop in itemToken.Children<JProperty>())
+            if (typeof(T) == typeof(ExpandoObject))
             {
-                dict[prop.Name] = prop.Value.Type == JTokenType.Null ? null : prop.Value.ToObject<object>();
+                dynamic expando = new ExpandoObject();
+                var dict = (IDictionary<string, object>)expando;
+
+                foreach (var prop in itemToken.Children<JProperty>())
+                {
+                    dict[prop.Name] = prop.Value.Type == JTokenType.Null
+                        ? null
+                        : prop.Value.ToObject<object>();
+                }
+
+                item = (T)expando;
+            }
+            else
+            {
+                // standardowa deserializacja do klasy T
+                item = itemToken.ToObject<T>()!;
             }
 
             if (customMapper != null)
@@ -43,5 +53,3 @@ public static class ApiQueryExecutor
         }
 
         return results;
-    }
-}
