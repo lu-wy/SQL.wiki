@@ -1,4 +1,11 @@
-var results = new List<T>();
+public static async Task<List<T>> ExecuteQueryAsync<T>(
+    string url,
+    Func<T, T>? customMapper = null,
+    IEnumerable<string>? selectedColumns = null,
+    Dictionary<string, string>? columnMappings = null
+) where T : new()
+{
+    var results = new List<T>();
 
     using var client = new HttpClient();
     var response = await client.GetAsync(url).ConfigureAwait(false);
@@ -6,22 +13,24 @@ var results = new List<T>();
 
     string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
-    // 🔹 Parsowanie JSON
-    JToken token;
+    JToken rootToken;
     try
     {
-        token = JToken.Parse(json);
+        rootToken = JToken.Parse(json);
     }
     catch
     {
         return results; // niepoprawny JSON
     }
 
-    // jeśli pojedynczy obiekt, zamień na tablicę
-    if (token is JObject)
-        token = new JArray(token);
+    // 🔹 wejdź do "value"
+    JToken? valueArray = rootToken["@odata.context"] != null && rootToken["value"] != null
+        ? rootToken["value"]
+        : rootToken; // jeśli nie ma value, traktujemy root jako tablicę
 
-    foreach (var itemToken in token)
+    if (valueArray is JObject) valueArray = new JArray(valueArray);
+
+    foreach (var itemToken in valueArray!)
     {
         T item;
 
@@ -34,11 +43,9 @@ var results = new List<T>();
             {
                 string propName = prop.Name;
 
-                // mapowanie nazwy kolumny, jeśli podano
                 if (columnMappings != null && columnMappings.TryGetValue(propName, out var mapped))
                     propName = mapped;
 
-                // filtr kolumn jeśli wybrano selectedColumns
                 if (selectedColumns != null && !selectedColumns.Contains(propName, StringComparer.OrdinalIgnoreCase))
                     continue;
 
@@ -51,9 +58,7 @@ var results = new List<T>();
         }
         else
         {
-            // standardowa deserializacja do klasy T
             item = itemToken.ToObject<T>()!;
-            // dla klasy statycznej można później użyć customMapper
         }
 
         if (customMapper != null)
@@ -63,3 +68,4 @@ var results = new List<T>();
     }
 
     return results;
+}
