@@ -1,68 +1,61 @@
-public static async Task<List<T>> ExecuteQueryAsync<T>(
-    string connectionString,
-    string query,
-    Func<T, T>? customMapper = null,
-    Dictionary<string, string>? columnMappings = null,
-    IEnumerable<string>? selectedColumns = null
-) where T : new()
-{
-    var results = new List<T>();
+var results = new List<T>();
 
-    using var connection = new OleDbConnection(connectionString);
-    using var command = new OleDbCommand(query, connection);
+    using var client = new HttpClient();
+    var response = await client.GetAsync(url).ConfigureAwait(false);
+    response.EnsureSuccessStatusCode();
 
-    await connection.OpenAsync().ConfigureAwait(false);
-    using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+    string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
-    var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-    while (await reader.ReadAsync().ConfigureAwait(false))
+    // 🔹 Parsowanie JSON
+    JToken token;
+    try
     {
-        T item = new T();
+        token = JToken.Parse(json);
+    }
+    catch
+    {
+        return results; // niepoprawny JSON
+    }
 
-        if (item is ExpandoObject expando)
+    // jeśli pojedynczy obiekt, zamień na tablicę
+    if (token is JObject)
+        token = new JArray(token);
+
+    foreach (var itemToken in token)
+    {
+        T item;
+
+        if (typeof(T) == typeof(ExpandoObject))
         {
+            dynamic expando = new ExpandoObject();
             var dict = (IDictionary<string, object>)expando;
 
-            for (int i = 0; i < reader.FieldCount; i++)
+            foreach (var prop in itemToken.Children<JProperty>())
             {
-                string colName = reader.GetName(i);
-                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
-                    colName = mapped;
+                string propName = prop.Name;
 
-                if (selectedColumns != null && !selectedColumns.Contains(colName, StringComparer.OrdinalIgnoreCase))
+                // mapowanie nazwy kolumny, jeśli podano
+                if (columnMappings != null && columnMappings.TryGetValue(propName, out var mapped))
+                    propName = mapped;
+
+                // filtr kolumn jeśli wybrano selectedColumns
+                if (selectedColumns != null && !selectedColumns.Contains(propName, StringComparer.OrdinalIgnoreCase))
                     continue;
 
-                object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                dict[colName] = value;
+                dict[propName] = prop.Value.Type == JTokenType.Null
+                    ? null
+                    : prop.Value.ToObject<object>();
             }
+
+            item = (T)expando;
         }
         else
         {
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                string colName = reader.GetName(i);
-                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
-                    colName = mapped;
-
-                if (selectedColumns != null && !selectedColumns.Contains(colName, StringComparer.OrdinalIgnoreCase))
-                    continue;
-
-                var prop = properties.FirstOrDefault(p => string.Equals(p.Name, colName, StringComparison.OrdinalIgnoreCase));
-                if (prop != null && prop.CanWrite)
-                {
-                    object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                    if (value != null)
-                    {
-                        var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                        try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
-                        catch { }
-                    }
-                }
-            }
+            // standardowa deserializacja do klasy T
+            item = itemToken.ToObject<T>()!;
+            // dla klasy statycznej można później użyć customMapper
         }
 
-        // 🔹 Wywołanie customMapper jeśli podany
         if (customMapper != null)
             item = customMapper(item);
 
@@ -70,4 +63,3 @@ public static async Task<List<T>> ExecuteQueryAsync<T>(
     }
 
     return results;
-}
