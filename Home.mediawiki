@@ -1,65 +1,47 @@
-public static async Task<List<T>> ExecuteQueryAsync<T>(
-    string connectionString,
-    string query,
-    Func<T, T>? customMapper = null,
-    Dictionary<string, string>? columnMappings = null
-) where T : new()
+using System.Dynamic;
+using System.Net.Http;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+public static class ApiQueryExecutor
 {
-    var results = new List<T>();
-
-    using var connection = new OleDbConnection(connectionString);
-    using var command = new OleDbCommand(query, connection);
-
-    await connection.OpenAsync().ConfigureAwait(false);
-    using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-
-    while (await reader.ReadAsync().ConfigureAwait(false))
+    public static async Task<List<ExpandoObject>> ExecuteApiQueryAsync(
+        string url,
+        Func<ExpandoObject, ExpandoObject>? customMapper = null
+    )
     {
-        T item = new T();
+        var results = new List<ExpandoObject>();
 
-        if (item is ExpandoObject expando)
+        using var client = new HttpClient();
+        var response = await client.GetAsync(url);
+        response.EnsureSuccessStatusCode();
+
+        string json = await response.Content.ReadAsStringAsync();
+
+        JToken token = JToken.Parse(json);
+
+        // JSON może być tablicą lub pojedynczym obiektem
+        if (token is JObject)
+            token = new JArray(token);
+
+        foreach (var itemToken in token)
         {
-            var dict = (IDictionary<string, object>)expando;
+            dynamic item = new ExpandoObject();
+            var dict = (IDictionary<string, object>)item;
 
-            for (int i = 0; i < reader.FieldCount; i++)
+            foreach (var prop in itemToken.Children<JProperty>())
             {
-                string colName = reader.GetName(i);
-                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
-                    colName = mapped;
-
-                object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                dict[colName] = value;
+                dict[prop.Name] = prop.Value.Type == JTokenType.Null ? null : prop.Value.ToObject<object>();
             }
-        }
-        else
-        {
-            var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                string colName = reader.GetName(i);
-                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
-                    colName = mapped;
+            if (customMapper != null)
+                item = customMapper(item);
 
-                var prop = properties.FirstOrDefault(p => string.Equals(p.Name, colName, StringComparison.OrdinalIgnoreCase));
-                if (prop != null && prop.CanWrite)
-                {
-                    object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
-                    if (value != null)
-                    {
-                        var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                        try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
-                        catch { }
-                    }
-                }
-            }
+            results.Add(item);
         }
 
-        if (customMapper != null)
-            item = customMapper(item);
-
-        results.Add(item);
+        return results;
     }
-
-    return results;
 }
