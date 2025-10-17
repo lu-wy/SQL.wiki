@@ -1,71 +1,79 @@
-public static async Task<List<T>> ExecuteQueryAsync<T>(
-    string url,
-    Func<T, T>? customMapper = null,
-    IEnumerable<string>? selectedColumns = null,
-    Dictionary<string, string>? columnMappings = null
-) where T : new()
+public static class ObjectComparer
 {
-    var results = new List<T>();
-
-    using var client = new HttpClient();
-    var response = await client.GetAsync(url).ConfigureAwait(false);
-    response.EnsureSuccessStatusCode();
-
-    string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-    JToken rootToken;
-    try
+    public class Difference
     {
-        rootToken = JToken.Parse(json);
-    }
-    catch
-    {
-        return results; // niepoprawny JSON
+        public string ColumnName { get; set; } = "";
+        public object? Value1 { get; set; }
+        public object? Value2 { get; set; }
+        public string Issue { get; set; } = ""; // np. "PropertyMismatch" / "ValueMismatch"
     }
 
-    // 🔹 wejdź do "value"
-    JToken? valueArray = rootToken["@odata.context"] != null && rootToken["value"] != null
-        ? rootToken["value"]
-        : rootToken; // jeśli nie ma value, traktujemy root jako tablicę
-
-    if (valueArray is JObject) valueArray = new JArray(valueArray);
-
-    foreach (var itemToken in valueArray!)
+    public class ComparisonResult
     {
-        T item;
+        public bool CountMismatch { get; set; } = false;
+        public int Count1 { get; set; }
+        public int Count2 { get; set; }
+        public List<string>? ExtraPropertiesInCollection1 { get; set; }
+        public List<string>? ExtraPropertiesInCollection2 { get; set; }
+        public List<Difference> ValueDifferences { get; set; } = new List<Difference>();
+    }
 
-        if (typeof(T) == typeof(ExpandoObject))
+    public static ComparisonResult CompareCollections(
+        IEnumerable<ExpandoObject> collection1,
+        IEnumerable<ExpandoObject> collection2)
+    {
+        var result = new ComparisonResult();
+
+        var list1 = collection1.Select(e => (IDictionary<string, object>)e).ToList();
+        var list2 = collection2.Select(e => (IDictionary<string, object>)e).ToList();
+
+        result.Count1 = list1.Count;
+        result.Count2 = list2.Count;
+
+        if (list1.Count != list2.Count)
         {
-            dynamic expando = new ExpandoObject();
-            var dict = (IDictionary<string, object>)expando;
+            result.CountMismatch = true;
 
-            foreach (var prop in itemToken.Children<JProperty>())
+            var keys1 = list1.SelectMany(d => d.Keys).Distinct().ToList();
+            var keys2 = list2.SelectMany(d => d.Keys).Distinct().ToList();
+
+            result.ExtraPropertiesInCollection1 = keys1.Except(keys2).ToList();
+            result.ExtraPropertiesInCollection2 = keys2.Except(keys1).ToList();
+
+            return result; // przerywamy porównanie wartości
+        }
+
+        // 🔹 liczba elementów zgodna → porównujemy wartości
+        int count = list1.Count;
+
+        for (int i = 0; i < count; i++)
+        {
+            var dict1 = list1[i];
+            var dict2 = list2[i];
+
+            var commonKeys = dict1.Keys.Intersect(dict2.Keys);
+
+            foreach (var key in commonKeys)
             {
-                string propName = prop.Name;
+                var val1 = dict1[key];
+                var val2 = dict2[key];
 
-                if (columnMappings != null && columnMappings.TryGetValue(propName, out var mapped))
-                    propName = mapped;
+                bool areEqual = (val1 == null && val2 == null)
+                                || (val1 != null && val1.Equals(val2));
 
-                if (selectedColumns != null && !selectedColumns.Contains(propName, StringComparer.OrdinalIgnoreCase))
-                    continue;
-
-                dict[propName] = prop.Value.Type == JTokenType.Null
-                    ? null
-                    : prop.Value.ToObject<object>();
+                if (!areEqual)
+                {
+                    result.ValueDifferences.Add(new Difference
+                    {
+                        ColumnName = key,
+                        Value1 = val1,
+                        Value2 = val2,
+                        Issue = "ValueMismatch"
+                    });
+                }
             }
-
-            item = (T)expando;
-        }
-        else
-        {
-            item = itemToken.ToObject<T>()!;
         }
 
-        if (customMapper != null)
-            item = customMapper(item);
-
-        results.Add(item);
+        return result;
     }
-
-    return results;
 }
