@@ -1,55 +1,73 @@
-var results = new List<T>();
+public static async Task<List<T>> ExecuteQueryAsync<T>(
+    string connectionString,
+    string query,
+    Func<T, T>? customMapper = null,
+    Dictionary<string, string>? columnMappings = null,
+    IEnumerable<string>? selectedColumns = null
+) where T : new()
+{
+    var results = new List<T>();
 
-        using var client = new HttpClient();
-        var response = await client.GetAsync(url).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+    using var connection = new OleDbConnection(connectionString);
+    using var command = new OleDbCommand(query, connection);
 
-        string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+    await connection.OpenAsync().ConfigureAwait(false);
+    using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
 
-        // 🔹 Bezpiecznie rozpoznaj format JSON
-        JToken token;
-        try
+    var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+    while (await reader.ReadAsync().ConfigureAwait(false))
+    {
+        T item = new T();
+
+        if (item is ExpandoObject expando)
         {
-            token = JToken.Parse(json);
-        }
-        catch
-        {
-            // niepoprawny JSON
-            return results;
-        }
+            var dict = (IDictionary<string, object>)expando;
 
-        // Jeśli to pojedynczy obiekt, zamień na tablicę jednoelementową
-        if (token is JObject)
-            token = new JArray(token);
-
-        foreach (var itemToken in token)
-        {
-            T item;
-
-            if (typeof(T) == typeof(ExpandoObject))
+            for (int i = 0; i < reader.FieldCount; i++)
             {
-                dynamic expando = new ExpandoObject();
-                var dict = (IDictionary<string, object>)expando;
+                string colName = reader.GetName(i);
+                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
+                    colName = mapped;
 
-                foreach (var prop in itemToken.Children<JProperty>())
+                if (selectedColumns != null && !selectedColumns.Contains(colName, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                dict[colName] = value;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                string colName = reader.GetName(i);
+                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
+                    colName = mapped;
+
+                if (selectedColumns != null && !selectedColumns.Contains(colName, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                var prop = properties.FirstOrDefault(p => string.Equals(p.Name, colName, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.CanWrite)
                 {
-                    dict[prop.Name] = prop.Value.Type == JTokenType.Null
-                        ? null
-                        : prop.Value.ToObject<object>();
+                    object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    if (value != null)
+                    {
+                        var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+                        try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
+                        catch { }
+                    }
                 }
-
-                item = (T)expando;
             }
-            else
-            {
-                // standardowa deserializacja do klasy T
-                item = itemToken.ToObject<T>()!;
-            }
-
-            if (customMapper != null)
-                item = customMapper(item);
-
-            results.Add(item);
         }
 
-        return results;
+        // 🔹 Wywołanie customMapper jeśli podany
+        if (customMapper != null)
+            item = customMapper(item);
+
+        results.Add(item);
+    }
+
+    return results;
+}
