@@ -1,33 +1,65 @@
-private static List<T> SafeDeserialize<T>(string json)
+public static async Task<List<T>> ExecuteQueryAsync<T>(
+    string connectionString,
+    string query,
+    Func<T, T>? customMapper = null,
+    Dictionary<string, string>? columnMappings = null
+) where T : new()
 {
-    if (string.IsNullOrWhiteSpace(json))
-        return new List<T>();
+    var results = new List<T>();
 
-    json = json.Trim();
+    using var connection = new OleDbConnection(connectionString);
+    using var command = new OleDbCommand(query, connection);
 
-    try
+    await connection.OpenAsync().ConfigureAwait(false);
+    using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+
+    while (await reader.ReadAsync().ConfigureAwait(false))
     {
-        if (json.StartsWith("["))
+        T item = new T();
+
+        if (item is ExpandoObject expando)
         {
-            // JSON jest listą
-            var list = JsonConvert.DeserializeObject<List<T>>(json);
-            return list ?? new List<T>();
-        }
-        else if (json.StartsWith("{"))
-        {
-            // JSON jest pojedynczym obiektem
-            var single = JsonConvert.DeserializeObject<T>(json);
-            return single != null ? new List<T> { single } : new List<T>();
+            var dict = (IDictionary<string, object>)expando;
+
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                string colName = reader.GetName(i);
+                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
+                    colName = mapped;
+
+                object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                dict[colName] = value;
+            }
         }
         else
         {
-            // Niepoprawny JSON → zwracamy pustą listę
-            return new List<T>();
+            var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                string colName = reader.GetName(i);
+                if (columnMappings != null && columnMappings.TryGetValue(colName, out var mapped))
+                    colName = mapped;
+
+                var prop = properties.FirstOrDefault(p => string.Equals(p.Name, colName, StringComparison.OrdinalIgnoreCase));
+                if (prop != null && prop.CanWrite)
+                {
+                    object value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    if (value != null)
+                    {
+                        var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+                        try { prop.SetValue(item, Convert.ChangeType(value, targetType)); }
+                        catch { }
+                    }
+                }
+            }
         }
+
+        if (customMapper != null)
+            item = customMapper(item);
+
+        results.Add(item);
     }
-    catch
-    {
-        // W razie błędu deserializacji → pusty wynik
-        return new List<T>();
-    }
+
+    return results;
 }
