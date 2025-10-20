@@ -20,7 +20,8 @@ public static class ObjectComparer
 
     public static ComparisonResult CompareCollections(
         IEnumerable<ExpandoObject> collection1,
-        IEnumerable<ExpandoObject> collection2)
+        IEnumerable<ExpandoObject> collection2,
+        Dictionary<string, string>? columnMappings = null)
     {
         var result = new ComparisonResult();
 
@@ -30,33 +31,54 @@ public static class ObjectComparer
         result.Count1 = list1.Count;
         result.Count2 = list2.Count;
 
+        // 🔹 sprawdzenie liczby elementów
         if (list1.Count != list2.Count)
         {
             result.CountMismatch = true;
 
-            var keys1 = list1.SelectMany(d => d.Keys).Distinct().ToList();
-            var keys2 = list2.SelectMany(d => d.Keys).Distinct().ToList();
+            var keys1 = list1.SelectMany(d => d.Keys, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var keys2 = list2.SelectMany(d => d.Keys, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            result.ExtraPropertiesInCollection1 = keys1.Except(keys2).ToList();
-            result.ExtraPropertiesInCollection2 = keys2.Except(keys1).ToList();
+            result.ExtraPropertiesInCollection1 = keys1.Except(keys2, StringComparer.OrdinalIgnoreCase).ToList();
+            result.ExtraPropertiesInCollection2 = keys2.Except(keys1, StringComparer.OrdinalIgnoreCase).ToList();
 
-            return result; // przerywamy porównanie wartości
+            return result;
         }
 
-        // 🔹 liczba elementów zgodna → porównujemy wartości
-        int count = list1.Count;
-
-        for (int i = 0; i < count; i++)
+        // 🔹 porównanie wartości
+        for (int i = 0; i < list1.Count; i++)
         {
             var dict1 = list1[i];
             var dict2 = list2[i];
 
-            var commonKeys = dict1.Keys.Intersect(dict2.Keys);
-
-            foreach (var key in commonKeys)
+            foreach (var kvp1 in dict1)
             {
-                var val1 = dict1[key];
-                var val2 = dict2[key];
+                string key1 = kvp1.Key;
+                string key2 = key1;
+
+                // 🔸 dopasowanie nazw przez mapowanie
+                if (columnMappings != null && columnMappings.TryGetValue(key1, out var mapped))
+                    key2 = mapped;
+
+                // 🔸 znajdź właściwość w drugiej kolekcji (case-insensitive)
+                var matchingKey2 = dict2.Keys.FirstOrDefault(k => 
+                    string.Equals(k, key2, StringComparison.OrdinalIgnoreCase));
+
+                if (matchingKey2 == null)
+                {
+                    // brak dopasowanej kolumny
+                    result.ValueDifferences.Add(new Difference
+                    {
+                        ColumnName = key1,
+                        Value1 = kvp1.Value,
+                        Value2 = null,
+                        Issue = "PropertyMissingInCollection2"
+                    });
+                    continue;
+                }
+
+                var val1 = kvp1.Value;
+                var val2 = dict2[matchingKey2];
 
                 bool areEqual = (val1 == null && val2 == null)
                                 || (val1 != null && val1.Equals(val2));
@@ -65,7 +87,7 @@ public static class ObjectComparer
                 {
                     result.ValueDifferences.Add(new Difference
                     {
-                        ColumnName = key,
+                        ColumnName = key1,
                         Value1 = val1,
                         Value2 = val2,
                         Issue = "ValueMismatch"
