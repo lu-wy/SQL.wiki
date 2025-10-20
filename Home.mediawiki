@@ -1,7 +1,11 @@
 if (columnMappings != null)
 {
-    allKeys2 = allKeys2
-        .Select(k => columnMappings.FirstOrDefault(m => m.Value.Equals(k, StringComparison.OrdinalIgnoreCase)).Key ?? k)
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .ToList();
+    var mappedKeys = new List<string>();
+    foreach (var k in allKeys2)
+    {
+        // szukamy w słowniku pary, gdzie value = k
+        var match = columnMappings.FirstOrDefault(m => string.Equals(m.Value, k, StringComparison.OrdinalIgnoreCase));
+        mappedKeys.Add(!string.IsNullOrEmpty(match.Key) ? match.Key : k);
+    }
+    allKeys2 = mappedKeys.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
