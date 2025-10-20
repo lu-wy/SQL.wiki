@@ -1,8 +1,19 @@
-if (columnMappings != null)
-{
-    var match = columnMappings
-        .FirstOrDefault(m => string.Equals(m.Key, key1, StringComparison.OrdinalIgnoreCase));
+dynamic expando = new ExpandoObject();
+var dict = (IDictionary<string, object>)expando;
 
-    if (!string.IsNullOrEmpty(match.Key))
-        key2 = match.Value;
+foreach (var prop in itemToken.Children<JProperty>())
+{
+    string propName = prop.Name;
+
+    // 🔹 zastosowanie mapowania od razu
+    if (columnMappings != null)
+    {
+        var match = columnMappings.FirstOrDefault(m => string.Equals(m.Value, propName, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrEmpty(match.Key))
+            propName = match.Key; // zamieniamy nazwę property na odpowiadającą actual
+    }
+
+    dict[propName] = prop.Value.Type == JTokenType.Null
+        ? null
+        : prop.Value.ToObject<object>();
 }
