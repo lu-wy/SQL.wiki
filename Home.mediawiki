@@ -21,40 +21,47 @@ public static class ObjectComparer
         if (list1.Count != list2.Count)
         {
             result.Message = $"Niezgodna liczba obiektów: kolekcja1={list1.Count}, kolekcja2={list2.Count}";
-            return result; // kończymy — brak sensu porównywać dalej
+            return result;
         }
 
-        // 🔹 Porównanie po kolei
+        // 🔹 Zebranie wszystkich kolumn występujących w każdej kolekcji
+        var allKeys1 = list1.SelectMany(d => d.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var allKeys2 = list2.SelectMany(d => d.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var extraIn1 = allKeys1.Except(allKeys2, StringComparer.OrdinalIgnoreCase).ToList();
+        var extraIn2 = allKeys2.Except(allKeys1, StringComparer.OrdinalIgnoreCase).ToList();
+
+        if (extraIn1.Any() || extraIn2.Any())
+        {
+            if (extraIn1.Any())
+                result.Differences.Add($"Nadmiarowe kolumny w kolekcji1: {string.Join(", ", extraIn1)}");
+            if (extraIn2.Any())
+                result.Differences.Add($"Nadmiarowe kolumny w kolekcji2: {string.Join(", ", extraIn2)}");
+
+            // 🔸 jeśli struktura różna, kończymy – porównywanie wartości nie ma sensu
+            return result;
+        }
+
+        // 🔹 Porównaj wartości w kolejnych obiektach
         for (int i = 0; i < list1.Count; i++)
         {
             var dict1 = list1[i];
             var dict2 = list2[i];
 
-            var keys1 = dict1.Keys.ToList();
-            var keys2 = dict2.Keys.ToList();
-
-            // 🔹 Sprawdź różnice w kolumnach
-            var extra1 = keys1.Except(keys2, StringComparer.OrdinalIgnoreCase).ToList();
-            var extra2 = keys2.Except(keys1, StringComparer.OrdinalIgnoreCase).ToList();
-
-            if (extra1.Any() || extra2.Any())
-            {
-                if (extra1.Any())
-                    result.Differences.Add($"Obiekt {i}: Nadmiarowe kolumny w kolekcji1 → {string.Join(", ", extra1)}");
-                if (extra2.Any())
-                    result.Differences.Add($"Obiekt {i}: Nadmiarowe kolumny w kolekcji2 → {string.Join(", ", extra2)}");
-                continue; // przejdź dalej, skoro kolumny nie pasują
-            }
-
-            // 🔹 Porównaj wspólne kolumny
-            foreach (var key1 in keys1)
+            foreach (var key1 in allKeys1)
             {
                 string key2 = key1;
                 if (columnMappings != null && columnMappings.TryGetValue(key1, out var mapped))
                     key2 = mapped;
 
-                var val1 = dict1[key1];
-                var val2 = dict2[key2];
+                if (!dict2.ContainsKey(key2))
+                {
+                    result.Differences.Add($"Obiekt {i}: brak kolumny '{key2}' w kolekcji2");
+                    continue;
+                }
+
+                var val1 = dict1.ContainsKey(key1) ? dict1[key1] : null;
+                var val2 = dict2.ContainsKey(key2) ? dict2[key2] : null;
 
                 bool equal = (val1 == null && val2 == null)
                              || (val1 != null && val1.Equals(val2));
