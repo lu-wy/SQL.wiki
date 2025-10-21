@@ -1,19 +1,85 @@
-dynamic expando = new ExpandoObject();
-var dict = (IDictionary<string, object>)expando;
+using System;
+using System.Collections.Generic;
+using System.Dynamic;
+using System.Linq;
 
-foreach (var prop in itemToken.Children<JProperty>())
+public static class ObjectComparer
 {
-    string propName = prop.Name;
-
-    // 🔹 zastosowanie mapowania od razu
-    if (columnMappings != null)
+    public class ComparisonResult
     {
-        var match = columnMappings.FirstOrDefault(m => string.Equals(m.Value, propName, StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrEmpty(match.Key))
-            propName = match.Key; // zamieniamy nazwę property na odpowiadającą actual
+        public bool AreEqual => Differences.Count == 0 && string.IsNullOrEmpty(Message);
+        public string? Message { get; set; }
+        public List<string> Differences { get; set; } = new();
     }
 
-    dict[propName] = prop.Value.Type == JTokenType.Null
-        ? null
-        : prop.Value.ToObject<object>();
+    public static ComparisonResult CompareCollections(
+        IEnumerable<ExpandoObject> collection1,
+        IEnumerable<ExpandoObject> collection2,
+        IEnumerable<string>? excludedColumns = null)
+    {
+        var result = new ComparisonResult();
+
+        var list1 = collection1.Select(e => (IDictionary<string, object>)e).ToList();
+        var list2 = collection2.Select(e => (IDictionary<string, object>)e).ToList();
+
+        if (list1.Count == 0 && list2.Count == 0)
+        {
+            result.Message = "Obie kolekcje są puste.";
+            return result;
+        }
+
+        // 🔹 Zebranie wszystkich kolumn z obu kolekcji
+        var allKeys = list1.Concat(list2)
+                           .SelectMany(d => d.Keys)
+                           .Distinct(StringComparer.OrdinalIgnoreCase)
+                           .ToList();
+
+        // 🔹 Tworzymy lookup z kolekcji 2 (key -> rekord)
+        var lookup2 = list2.ToDictionary(MakeCompositeKey, d => d);
+
+        foreach (var dict1 in list1)
+        {
+            var key = MakeCompositeKey(dict1);
+
+            // 🔹 Brak rekordu w kolekcji2
+            if (!lookup2.TryGetValue(key, out var dict2))
+            {
+                result.Differences.Add($"Brak rekordu w kolekcji2 dla klucza: {key}");
+                continue;
+            }
+
+            // 🔹 Porównanie pól
+            foreach (var keyName in allKeys)
+            {
+                if (excludedColumns != null && excludedColumns.Contains(keyName, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                dict1.TryGetValue(keyName, out var val1);
+                dict2.TryGetValue(keyName, out var val2);
+
+                if (!Equals(val1, val2))
+                {
+                    result.Differences.Add(
+                        $"Klucz {key}, kolumna '{keyName}': Kolekcja1='{val1 ?? "null"}' ≠ Kolekcja2='{val2 ?? "null"}'"
+                    );
+                }
+            }
+
+            // 🔸 Usuwamy z lookupu, żeby później wykryć nadmiarowe rekordy w kolekcji2
+            lookup2.Remove(key);
+        }
+
+        // 🔹 Pozostałe rekordy w lookup2 = brakujące w kolekcji1
+        foreach (var remainingKey in lookup2.Keys)
+            result.Differences.Add($"Brak rekordu w kolekcji1 dla klucza: {remainingKey}");
+
+        return result;
+    }
+
+    // 🔹 Funkcja generująca unikalny klucz kompozytowy dla rekordu
+    private static string MakeCompositeKey(IDictionary<string, object> dict)
+    {
+        // Łączymy wszystkie wartości jako string, by tworzyć "podpis" rekordu
+        return string.Join("|", dict.Values.Select(v => v?.ToString()?.Trim() ?? "null"));
+    }
 }
