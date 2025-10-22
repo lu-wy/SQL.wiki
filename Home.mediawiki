@@ -1,3 +1,4 @@
+using System.Dynamic;
 using System.Text.Json;
 
 public class ComparisonResult
@@ -8,23 +9,27 @@ public class ComparisonResult
 public static class ObjectComparer
 {
     public static string CompareCollections(
-        List<Dictionary<string, object>> list1,
-        List<Dictionary<string, object>> list2,
-        string? valueColumn = null,                // 🔹 null = tryb 1 (pełne porównanie)
-        List<string>? excludedColumns = null)
+        List<ExpandoObject> collection1,
+        List<ExpandoObject> collection2,
+        string? valueColumn = null,                // null → pełne porównanie
+        List<string>? excludedColumns = null)      // kolumny do pominięcia
     {
         excludedColumns ??= new List<string>();
         var result = new ComparisonResult();
 
-        // 🔹 Zbiór wszystkich kolumn (poza wykluczonymi)
+        // 🔹 Rzutujemy ExpandoObject na IDictionary
+        var list1 = collection1.Select(e => (IDictionary<string, object>)e).ToList();
+        var list2 = collection2.Select(e => (IDictionary<string, object>)e).ToList();
+
+        // 🔹 Wszystkie klucze z obu kolekcji (bez wykluczonych)
         var allKeys = list1.SelectMany(d => d.Keys)
             .Union(list2.SelectMany(d => d.Keys))
             .Where(k => !excludedColumns.Contains(k, StringComparer.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        // 🔹 Funkcja do budowania klucza kompozytowego
-        string MakeCompositeKey(Dictionary<string, object> dict, IEnumerable<string> keys)
+        // 🔹 Funkcja tworząca klucz kompozytowy
+        string MakeCompositeKey(IDictionary<string, object> dict, IEnumerable<string> keys)
         {
             return string.Join("|", keys.Select(k =>
                 dict.TryGetValue(k, out var v) ? v?.ToString() ?? "" : ""
@@ -34,9 +39,9 @@ public static class ObjectComparer
         // 🔹 Dobór kolumn do klucza
         var keyColumns = valueColumn == null
             ? allKeys // tryb 1 → wszystkie kolumny jako klucz
-            : allKeys.Where(k => !k.Equals(valueColumn, StringComparison.OrdinalIgnoreCase)).ToList(); // tryb 2 → wszystko poza porównywaną
+            : allKeys.Where(k => !k.Equals(valueColumn, StringComparison.OrdinalIgnoreCase)).ToList(); // tryb 2 → wszystko poza kolumną porównywaną
 
-        // 🔹 Lookup dla kolekcji 2
+        // 🔹 Tworzymy lookup z kolekcji 2
         var lookup2 = list2.ToDictionary(d => MakeCompositeKey(d, keyColumns), d => d);
 
         foreach (var dict1 in list1)
@@ -94,10 +99,11 @@ public static class ObjectComparer
                 }
             }
 
+            // 🔸 Usuwamy z lookupu, by wykryć nadmiarowe rekordy w kolekcji 2
             lookup2.Remove(key);
         }
 
-        // 🔹 Pozostałe w lookup2 → brak w kolekcji1
+        // 🔹 Cokolwiek zostało w lookup2 → brak w kolekcji1
         foreach (var dict2 in lookup2.Values)
         {
             var row = new Dictionary<string, object>(dict2)
