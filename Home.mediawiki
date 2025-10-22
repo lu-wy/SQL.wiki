@@ -1,85 +1,117 @@
-using System;
-using System.Collections.Generic;
-using System.Dynamic;
-using System.Linq;
+using System.Text.Json;
+
+public class ComparisonResult
+{
+    public List<Dictionary<string, object>> Differences { get; set; } = new();
+}
 
 public static class ObjectComparer
 {
-    public class ComparisonResult
+    public static string CompareCollections(
+        List<Dictionary<string, object>> list1,
+        List<Dictionary<string, object>> list2,
+        string? valueColumn = null,                // 🔹 null = tryb 1 (pełne porównanie)
+        List<string>? excludedColumns = null)
     {
-        public bool AreEqual => Differences.Count == 0 && string.IsNullOrEmpty(Message);
-        public string? Message { get; set; }
-        public List<string> Differences { get; set; } = new();
-    }
-
-    public static ComparisonResult CompareCollections(
-        IEnumerable<ExpandoObject> collection1,
-        IEnumerable<ExpandoObject> collection2,
-        IEnumerable<string>? excludedColumns = null)
-    {
+        excludedColumns ??= new List<string>();
         var result = new ComparisonResult();
 
-        var list1 = collection1.Select(e => (IDictionary<string, object>)e).ToList();
-        var list2 = collection2.Select(e => (IDictionary<string, object>)e).ToList();
+        // 🔹 Zbiór wszystkich kolumn (poza wykluczonymi)
+        var allKeys = list1.SelectMany(d => d.Keys)
+            .Union(list2.SelectMany(d => d.Keys))
+            .Where(k => !excludedColumns.Contains(k, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        if (list1.Count == 0 && list2.Count == 0)
+        // 🔹 Funkcja do budowania klucza kompozytowego
+        string MakeCompositeKey(Dictionary<string, object> dict, IEnumerable<string> keys)
         {
-            result.Message = "Obie kolekcje są puste.";
-            return result;
+            return string.Join("|", keys.Select(k =>
+                dict.TryGetValue(k, out var v) ? v?.ToString() ?? "" : ""
+            ));
         }
 
-        // 🔹 Zebranie wszystkich kolumn z obu kolekcji
-        var allKeys = list1.Concat(list2)
-                           .SelectMany(d => d.Keys)
-                           .Distinct(StringComparer.OrdinalIgnoreCase)
-                           .ToList();
+        // 🔹 Dobór kolumn do klucza
+        var keyColumns = valueColumn == null
+            ? allKeys // tryb 1 → wszystkie kolumny jako klucz
+            : allKeys.Where(k => !k.Equals(valueColumn, StringComparison.OrdinalIgnoreCase)).ToList(); // tryb 2 → wszystko poza porównywaną
 
-        // 🔹 Tworzymy lookup z kolekcji 2 (key -> rekord)
-        var lookup2 = list2.ToDictionary(MakeCompositeKey, d => d);
+        // 🔹 Lookup dla kolekcji 2
+        var lookup2 = list2.ToDictionary(d => MakeCompositeKey(d, keyColumns), d => d);
 
         foreach (var dict1 in list1)
         {
-            var key = MakeCompositeKey(dict1);
+            var key = MakeCompositeKey(dict1, keyColumns);
 
-            // 🔹 Brak rekordu w kolekcji2
             if (!lookup2.TryGetValue(key, out var dict2))
             {
-                result.Differences.Add($"Brak rekordu w kolekcji2 dla klucza: {key}");
+                var row = new Dictionary<string, object>(dict1)
+                {
+                    ["Source"] = 1,
+                    ["DiffType"] = "Missing in collection2"
+                };
+                result.Differences.Add(row);
                 continue;
             }
 
-            // 🔹 Porównanie pól
-            foreach (var keyName in allKeys)
+            if (valueColumn == null)
             {
-                if (excludedColumns != null && excludedColumns.Contains(keyName, StringComparer.OrdinalIgnoreCase))
-                    continue;
-
-                dict1.TryGetValue(keyName, out var val1);
-                dict2.TryGetValue(keyName, out var val2);
+                // 🔹 Tryb 1 — porównanie wszystkich wartości
+                foreach (var k in allKeys)
+                {
+                    var val1 = dict1.ContainsKey(k) ? dict1[k] : null;
+                    var val2 = dict2.ContainsKey(k) ? dict2[k] : null;
+                    if (!Equals(val1, val2))
+                    {
+                        var diff = new Dictionary<string, object>(dict1)
+                        {
+                            ["Source"] = "Diff",
+                            ["Column"] = k,
+                            ["Value1"] = val1,
+                            ["Value2"] = val2
+                        };
+                        result.Differences.Add(diff);
+                    }
+                }
+            }
+            else
+            {
+                // 🔹 Tryb 2 — porównanie jednej konkretnej kolumny
+                var val1 = dict1.ContainsKey(valueColumn) ? dict1[valueColumn] : null;
+                var val2 = dict2.ContainsKey(valueColumn) ? dict2[valueColumn] : null;
 
                 if (!Equals(val1, val2))
                 {
-                    result.Differences.Add(
-                        $"Klucz {key}, kolumna '{keyName}': Kolekcja1='{val1 ?? "null"}' ≠ Kolekcja2='{val2 ?? "null"}'"
-                    );
+                    var diff = new Dictionary<string, object>(dict1)
+                    {
+                        ["Source"] = "Diff",
+                        ["Key"] = key,
+                        ["Column"] = valueColumn,
+                        ["Value1"] = val1,
+                        ["Value2"] = val2
+                    };
+                    result.Differences.Add(diff);
                 }
             }
 
-            // 🔸 Usuwamy z lookupu, żeby później wykryć nadmiarowe rekordy w kolekcji2
             lookup2.Remove(key);
         }
 
-        // 🔹 Pozostałe rekordy w lookup2 = brakujące w kolekcji1
-        foreach (var remainingKey in lookup2.Keys)
-            result.Differences.Add($"Brak rekordu w kolekcji1 dla klucza: {remainingKey}");
+        // 🔹 Pozostałe w lookup2 → brak w kolekcji1
+        foreach (var dict2 in lookup2.Values)
+        {
+            var row = new Dictionary<string, object>(dict2)
+            {
+                ["Source"] = 2,
+                ["DiffType"] = "Missing in collection1"
+            };
+            result.Differences.Add(row);
+        }
 
-        return result;
-    }
-
-    // 🔹 Funkcja generująca unikalny klucz kompozytowy dla rekordu
-    private static string MakeCompositeKey(IDictionary<string, object> dict)
-    {
-        // Łączymy wszystkie wartości jako string, by tworzyć "podpis" rekordu
-        return string.Join("|", dict.Values.Select(v => v?.ToString()?.Trim() ?? "null"));
+        // 🔹 Zwracamy wynik jako JSON
+        return JsonSerializer.Serialize(result, new JsonSerializerOptions
+        {
+            WriteIndented = true
+        });
     }
 }
