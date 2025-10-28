@@ -1,3 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+public class Worker
+{
+    public string PersonnelNumber { get; set; }
+    public string LastName { get; set; }
+    public string User { get; set; }
+}
+
+class Program
+{
+    static async Task Main()
+    {
+        string serviceRoot = "http://nazwaServera/data/";
+        string accessToken = "your_token_here"; // jeśli potrzebny
+
+        var workers = new[]
+        {
+            new Worker { PersonnelNumber = "P001", LastName = "Kowalski" },
+            new Worker { PersonnelNumber = "P002", LastName = "Nowak" }
+        };
+
+        using var client = new HttpClient();
+        if (!string.IsNullOrEmpty(accessToken))
+        {
+            client.DefaultRequestHeaders.Authorization = 
+                new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+
+        // Budowanie żądania batch
+        var batchContent = BuildBatchRequest(workers, serviceRoot);
+        var response = await client.PostAsync(serviceRoot + "$batch", batchContent);
+        
+        Console.WriteLine($"Status: {response.StatusCode}");
+        
+        string responseText = await response.Content.ReadAsStringAsync();
+        Console.WriteLine("Raw response:");
+        Console.WriteLine(responseText);
+        
+        // Parsowanie odpowiedzi batch
+        var returnedWorkers = ParseBatchResponse(responseText);
+        
+        Console.WriteLine("\nReturned workers:");
+        foreach (var worker in returnedWorkers)
+        {
+            Console.WriteLine($"PN: {worker.PersonnelNumber}, LastName: {worker.LastName}, User: {worker.User}");
+        }
+    }
+
     static HttpContent BuildBatchRequest(Worker[] workers, string serviceRoot)
     {
         string boundary = "batch_" + Guid.NewGuid().ToString();
