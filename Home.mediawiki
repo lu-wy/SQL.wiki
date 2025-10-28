@@ -1,53 +1,89 @@
-using Microsoft.OData.Client;
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
-// Model entity
-[Key("PersonnelNumber")]
 public class Employee
 {
     public string PersonnelNumber { get; set; }
     public string Name { get; set; }
-}
-
-// OData context
-public class CompanyContext : DataServiceContext
-{
-    public CompanyContext(Uri serviceRoot)
-        : base(serviceRoot)
-    {
-        Format.UseJson(); // użyj JSON zamiast XML
-    }
-
-    public DataServiceCollection<Employee> Employees => 
-        new DataServiceCollection<Employee>(this.CreateQuery<Employee>("Employees"));
+    public string User { get; set; } // serwer wypełni
 }
 
 class Program
 {
     static async Task Main()
     {
-        var serviceRoot = new Uri("https://example.com/odata/"); // <- zmień na swój URL
-        var ctx = new CompanyContext(serviceRoot);
+        string serviceRoot = "https://example.com/data/"; // Twój serwis OData
+        string accessToken = "eyJhbGciOi..."; // Twój token Bearer
 
-        // Tworzymy 3 obiekty Employee
-        var emp1 = new Employee { PersonnelNumber = "P001", Name = "Alice" };
-        var emp2 = new Employee { PersonnelNumber = "P002", Name = "Bob" };
-        var emp3 = new Employee { PersonnelNumber = "P003", Name = "Charlie" };
-
-        // Rejestrujemy operacje jako batch
-        ctx.AddObject("Employees", emp1);
-        ctx.AddObject("Employees", emp2);
-        ctx.AddObject("Employees", emp3);
-
-        // Wysyłamy w jednym żądaniu batch
-        var responses = await ctx.SaveChangesAsync(SaveChangesOptions.BatchWithSingleChangeset);
-
-        Console.WriteLine("Batch executed. Response details:");
-
-        foreach (var resp in responses)
+        var employees = new[]
         {
-            Console.WriteLine($"{resp.StatusCode} - {resp.Descriptor?.GetType().Name ?? "No descriptor"}");
+            new Employee { PersonnelNumber = "P001", Name = "Alice" },
+            new Employee { PersonnelNumber = "P002", Name = "Bob" }
+        };
+
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        // Tworzymy body dla batch
+        string boundary = "batch_" + Guid.NewGuid();
+        var sb = new StringBuilder();
+        sb.AppendLine($"--{boundary}");
+        sb.AppendLine("Content-Type: application/http");
+        sb.AppendLine("Content-Transfer-Encoding: binary");
+
+        foreach (var emp in employees)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"POST Employees HTTP/1.1");
+            sb.AppendLine("Content-Type: application/json; charset=utf-8");
+            sb.AppendLine();
+            sb.AppendLine(JsonSerializer.Serialize(emp));
+            sb.AppendLine($"--{boundary}");
+        }
+
+        var content = new StringContent(sb.ToString());
+        content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/mixed; boundary={boundary}");
+
+        // Wysyłamy batch
+        var response = await client.PostAsync(serviceRoot + "$batch", content);
+        response.EnsureSuccessStatusCode();
+
+        string responseText = await response.Content.ReadAsStringAsync();
+        Console.WriteLine("Raw batch response:");
+        Console.WriteLine(responseText);
+
+        // Prosta ekstrakcja JSON z odpowiedzi batch (niezależnie od parsera OData)
+        var returnedEmployees = new List<Employee>();
+        using (var reader = new StringReader(responseText))
+        {
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                line = line.Trim();
+                if (line.StartsWith("{") && line.EndsWith("}"))
+                {
+                    try
+                    {
+                        var emp = JsonSerializer.Deserialize<Employee>(line);
+                        if (emp != null)
+                            returnedEmployees.Add(emp);
+                    }
+                    catch { /* ignorujemy linie, które nie są JSON */ }
+                }
+            }
+        }
+
+        Console.WriteLine("Deserialized employees from batch response:");
+        foreach (var emp in returnedEmployees)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(emp));
         }
     }
 }
