@@ -7,83 +7,145 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
-public class Employee
+public class Worker
 {
     public string PersonnelNumber { get; set; }
-    public string Name { get; set; }
-    public string User { get; set; } // serwer wypełni
+    public string LastName { get; set; }
+    public string User { get; set; }
 }
 
 class Program
 {
     static async Task Main()
     {
-        string serviceRoot = "https://example.com/data/"; // Twój serwis OData
-        string accessToken = "eyJhbGciOi..."; // Twój token Bearer
+        string serviceRoot = "http://nazwaServera/data/";
+        string accessToken = "your_token_here"; // jeśli potrzebny
 
-        var employees = new[]
+        var workers = new[]
         {
-            new Employee { PersonnelNumber = "P001", Name = "Alice" },
-            new Employee { PersonnelNumber = "P002", Name = "Bob" }
+            new Worker { PersonnelNumber = "P001", LastName = "Kowalski" },
+            new Worker { PersonnelNumber = "P002", LastName = "Nowak" }
         };
 
         using var client = new HttpClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-        // Tworzymy body dla batch
-        string boundary = "batch_" + Guid.NewGuid();
-        var sb = new StringBuilder();
-        sb.AppendLine($"--{boundary}");
-        sb.AppendLine("Content-Type: application/http");
-        sb.AppendLine("Content-Transfer-Encoding: binary");
-
-        foreach (var emp in employees)
+        if (!string.IsNullOrEmpty(accessToken))
         {
-            sb.AppendLine();
-            sb.AppendLine($"POST Employees HTTP/1.1");
-            sb.AppendLine("Content-Type: application/json; charset=utf-8");
-            sb.AppendLine();
-            sb.AppendLine(JsonSerializer.Serialize(emp));
-            sb.AppendLine($"--{boundary}");
+            client.DefaultRequestHeaders.Authorization = 
+                new AuthenticationHeaderValue("Bearer", accessToken);
         }
 
-        var content = new StringContent(sb.ToString());
-        content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/mixed; boundary={boundary}");
-
-        // Wysyłamy batch
-        var response = await client.PostAsync(serviceRoot + "$batch", content);
-        response.EnsureSuccessStatusCode();
-
+        // Budowanie żądania batch
+        var batchContent = BuildBatchRequest(workers, serviceRoot);
+        var response = await client.PostAsync(serviceRoot + "$batch", batchContent);
+        
+        Console.WriteLine($"Status: {response.StatusCode}");
+        
         string responseText = await response.Content.ReadAsStringAsync();
-        Console.WriteLine("Raw batch response:");
+        Console.WriteLine("Raw response:");
         Console.WriteLine(responseText);
-
-        // Prosta ekstrakcja JSON z odpowiedzi batch (niezależnie od parsera OData)
-        var returnedEmployees = new List<Employee>();
-        using (var reader = new StringReader(responseText))
+        
+        // Parsowanie odpowiedzi batch
+        var returnedWorkers = ParseBatchResponse(responseText);
+        
+        Console.WriteLine("\nReturned workers:");
+        foreach (var worker in returnedWorkers)
         {
-            string line;
-            while ((line = reader.ReadLine()) != null)
+            Console.WriteLine($"PN: {worker.PersonnelNumber}, LastName: {worker.LastName}, User: {worker.User}");
+        }
+    }
+
+    static HttpContent BuildBatchRequest(Worker[] workers, string serviceRoot)
+    {
+        string boundary = "batch_" + Guid.NewGuid().ToString();
+        var sb = new StringBuilder();
+
+        // Nagłówek batch
+        sb.AppendLine($"--{boundary}");
+        sb.AppendLine("Content-Type: multipart/mixed; boundary=changeset_" + Guid.NewGuid().ToString());
+        sb.AppendLine();
+
+        string changesetBoundary = "changeset_" + Guid.NewGuid().ToString();
+        
+        // Każdy worker w changeset
+        foreach (var worker in workers)
+        {
+            sb.AppendLine($"--{changesetBoundary}");
+            sb.AppendLine("Content-Type: application/http");
+            sb.AppendLine("Content-Transfer-Encoding: binary");
+            sb.AppendLine();
+            
+            var workerJson = JsonSerializer.Serialize(worker, new JsonSerializerOptions 
+            { 
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                WriteIndented = false 
+            });
+            
+            sb.AppendLine($"POST Workers HTTP/1.1");
+            sb.AppendLine("Content-Type: application/json; charset=utf-8");
+            sb.AppendLine("Content-Length: " + Encoding.UTF8.GetByteCount(workerJson));
+            sb.AppendLine();
+            sb.AppendLine(workerJson);
+            sb.AppendLine();
+        }
+
+        // Zamknięcie changeset i batch
+        sb.AppendLine($"--{changesetBoundary}--");
+        sb.AppendLine();
+        sb.AppendLine($"--{boundary}--");
+
+        var content = new StringContent(sb.ToString(), Encoding.UTF8);
+        content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/mixed; boundary={boundary}");
+        
+        return content;
+    }
+
+    static List<Worker> ParseBatchResponse(string responseText)
+    {
+        var workers = new List<Worker>();
+        var lines = responseText.Split('\n');
+        bool inResponse = false;
+        var jsonBuilder = new StringBuilder();
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+
+            if (line.StartsWith("{"))
             {
-                line = line.Trim();
-                if (line.StartsWith("{") && line.EndsWith("}"))
+                inResponse = true;
+                jsonBuilder.Clear();
+            }
+
+            if (inResponse)
+            {
+                jsonBuilder.AppendLine(line);
+                
+                if (line.EndsWith("}") || line == "}")
                 {
                     try
                     {
-                        var emp = JsonSerializer.Deserialize<Employee>(line);
-                        if (emp != null)
-                            returnedEmployees.Add(emp);
+                        var json = jsonBuilder.ToString();
+                        var worker = JsonSerializer.Deserialize<Worker>(json, new JsonSerializerOptions
+                        {
+                            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                        });
+                        
+                        if (worker != null && !string.IsNullOrEmpty(worker.PersonnelNumber))
+                        {
+                            workers.Add(worker);
+                        }
                     }
-                    catch { /* ignorujemy linie, które nie są JSON */ }
+                    catch (JsonException)
+                    {
+                        // Ignoruj niepoprawne JSON
+                    }
+                    
+                    inResponse = false;
+                    jsonBuilder.Clear();
                 }
             }
         }
 
-        Console.WriteLine("Deserialized employees from batch response:");
-        foreach (var emp in returnedEmployees)
-        {
-            Console.WriteLine(JsonSerializer.Serialize(emp));
-        }
+        return workers;
     }
 }
