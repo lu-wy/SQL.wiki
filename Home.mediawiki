@@ -1,5 +1,53 @@
-var dict = (IDictionary<string, object>)list[0];
-        dict["Personnel"] = Convert.ToInt32(dict["Personnel"]) + 10;
+using Microsoft.OData.Client;
+using System;
+using System.Threading.Tasks;
 
-        // 🔹 Sprawdzenie efektu
-        Console.WriteLine(((dynamic)list[0]).Personnel); // 👉 133
+// Model entity
+[Key("PersonnelNumber")]
+public class Employee
+{
+    public string PersonnelNumber { get; set; }
+    public string Name { get; set; }
+}
+
+// OData context
+public class CompanyContext : DataServiceContext
+{
+    public CompanyContext(Uri serviceRoot)
+        : base(serviceRoot)
+    {
+        Format.UseJson(); // użyj JSON zamiast XML
+    }
+
+    public DataServiceCollection<Employee> Employees => 
+        new DataServiceCollection<Employee>(this.CreateQuery<Employee>("Employees"));
+}
+
+class Program
+{
+    static async Task Main()
+    {
+        var serviceRoot = new Uri("https://example.com/odata/"); // <- zmień na swój URL
+        var ctx = new CompanyContext(serviceRoot);
+
+        // Tworzymy 3 obiekty Employee
+        var emp1 = new Employee { PersonnelNumber = "P001", Name = "Alice" };
+        var emp2 = new Employee { PersonnelNumber = "P002", Name = "Bob" };
+        var emp3 = new Employee { PersonnelNumber = "P003", Name = "Charlie" };
+
+        // Rejestrujemy operacje jako batch
+        ctx.AddObject("Employees", emp1);
+        ctx.AddObject("Employees", emp2);
+        ctx.AddObject("Employees", emp3);
+
+        // Wysyłamy w jednym żądaniu batch
+        var responses = await ctx.SaveChangesAsync(SaveChangesOptions.BatchWithSingleChangeset);
+
+        Console.WriteLine("Batch executed. Response details:");
+
+        foreach (var resp in responses)
+        {
+            Console.WriteLine($"{resp.StatusCode} - {resp.Descriptor?.GetType().Name ?? "No descriptor"}");
+        }
+    }
+}
