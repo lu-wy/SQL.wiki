@@ -1,151 +1,60 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
-using System.Threading.Tasks;
-
-public class Worker
-{
-    public string PersonnelNumber { get; set; }
-    public string LastName { get; set; }
-    public string User { get; set; }
-}
+using System.Data;
+using System.Data.SqlClient;
+using Newtonsoft.Json.Linq;
 
 class Program
 {
-    static async Task Main()
+    static void Main()
     {
-        string serviceRoot = "http://nazwaServera/data/";
-        string accessToken = "your_token_here"; // jeśli potrzebny
+        string json = @"[
+            { ""id"": 1, ""name"": ""Alice"", ""age"": 25 },
+            { ""id"": 2, ""name"": ""Bob"", ""age"": 30 }
+        ]";
 
-        var workers = new[]
+        string connectionString = "Server=localhost;Database=TestDb;Trusted_Connection=True;";
+        string tableName = "MyTable"; // tabela musi istnieć!
+
+        var table = JsonToDataTable(json);
+        BulkInsertToSql(table, connectionString, tableName);
+    }
+
+    static DataTable JsonToDataTable(string json)
+    {
+        var array = JArray.Parse(json);
+        var table = new DataTable();
+
+        if (!array.Any()) return table;
+
+        // Kolumny z pierwszego obiektu
+        var first = (JObject)array.First;
+        foreach (var prop in first.Properties())
+            table.Columns.Add(prop.Name);
+
+        // Dane
+        foreach (JObject obj in array)
         {
-            new Worker { PersonnelNumber = "P001", LastName = "Kowalski" },
-            new Worker { PersonnelNumber = "P002", LastName = "Nowak" }
+            var row = table.NewRow();
+            foreach (var prop in obj.Properties())
+                row[prop.Name] = prop.Value?.ToString() ?? string.Empty;
+            table.Rows.Add(row);
+        }
+
+        return table;
+    }
+
+    static void BulkInsertToSql(DataTable table, string connectionString, string tableName)
+    {
+        using var conn = new SqlConnection(connectionString);
+        conn.Open();
+
+        using var bulkCopy = new SqlBulkCopy(conn)
+        {
+            DestinationTableName = tableName,
+            BatchSize = 5000,
+            BulkCopyTimeout = 0 // bez limitu czasu
         };
 
-        using var client = new HttpClient();
-        if (!string.IsNullOrEmpty(accessToken))
-        {
-            client.DefaultRequestHeaders.Authorization = 
-                new AuthenticationHeaderValue("Bearer", accessToken);
-        }
-
-        // Budowanie żądania batch
-        var batchContent = BuildBatchRequest(workers, serviceRoot);
-        var response = await client.PostAsync(serviceRoot + "$batch", batchContent);
-        
-        Console.WriteLine($"Status: {response.StatusCode}");
-        
-        string responseText = await response.Content.ReadAsStringAsync();
-        Console.WriteLine("Raw response:");
-        Console.WriteLine(responseText);
-        
-        // Parsowanie odpowiedzi batch
-        var returnedWorkers = ParseBatchResponse(responseText);
-        
-        Console.WriteLine("\nReturned workers:");
-        foreach (var worker in returnedWorkers)
-        {
-            Console.WriteLine($"PN: {worker.PersonnelNumber}, LastName: {worker.LastName}, User: {worker.User}");
-        }
-    }
-
-    static HttpContent BuildBatchRequest(Worker[] workers, string serviceRoot)
-    {
-        string boundary = "batch_" + Guid.NewGuid().ToString();
-        var sb = new StringBuilder();
-
-        // Nagłówek batch
-        sb.AppendLine($"--{boundary}");
-        sb.AppendLine("Content-Type: multipart/mixed; boundary=changeset_" + Guid.NewGuid().ToString());
-        sb.AppendLine();
-
-        string changesetBoundary = "changeset_" + Guid.NewGuid().ToString();
-        
-        // Każdy worker w changeset
-        foreach (var worker in workers)
-        {
-            sb.AppendLine($"--{changesetBoundary}");
-            sb.AppendLine("Content-Type: application/http");
-            sb.AppendLine("Content-Transfer-Encoding: binary");
-            sb.AppendLine();
-            
-            var workerJson = JsonSerializer.Serialize(worker, new JsonSerializerOptions 
-            { 
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                WriteIndented = false 
-            });
-            
-            sb.AppendLine($"POST Workers HTTP/1.1");
-            sb.AppendLine("Content-Type: application/json; charset=utf-8");
-            sb.AppendLine("Content-Length: " + Encoding.UTF8.GetByteCount(workerJson));
-            sb.AppendLine();
-            sb.AppendLine(workerJson);
-            sb.AppendLine();
-        }
-
-        // Zamknięcie changeset i batch
-        sb.AppendLine($"--{changesetBoundary}--");
-        sb.AppendLine();
-        sb.AppendLine($"--{boundary}--");
-
-        var content = new StringContent(sb.ToString(), Encoding.UTF8);
-        content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/mixed; boundary={boundary}");
-        
-        return content;
-    }
-
-    static List<Worker> ParseBatchResponse(string responseText)
-    {
-        var workers = new List<Worker>();
-        var lines = responseText.Split('\n');
-        bool inResponse = false;
-        var jsonBuilder = new StringBuilder();
-
-        for (int i = 0; i < lines.Length; i++)
-        {
-            string line = lines[i].Trim();
-
-            if (line.StartsWith("{"))
-            {
-                inResponse = true;
-                jsonBuilder.Clear();
-            }
-
-            if (inResponse)
-            {
-                jsonBuilder.AppendLine(line);
-                
-                if (line.EndsWith("}") || line == "}")
-                {
-                    try
-                    {
-                        var json = jsonBuilder.ToString();
-                        var worker = JsonSerializer.Deserialize<Worker>(json, new JsonSerializerOptions
-                        {
-                            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-                        });
-                        
-                        if (worker != null && !string.IsNullOrEmpty(worker.PersonnelNumber))
-                        {
-                            workers.Add(worker);
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        // Ignoruj niepoprawne JSON
-                    }
-                    
-                    inResponse = false;
-                    jsonBuilder.Clear();
-                }
-            }
-        }
-
-        return workers;
+        bulkCopy.WriteToServer(table);
     }
 }
