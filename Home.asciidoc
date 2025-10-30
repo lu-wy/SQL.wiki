@@ -1,25 +1,45 @@
-static DataTable JsonToDataTable(string json)
+using System;
+using System.Collections.Generic;
+using System.Data;
+using Newtonsoft.Json.Linq;
+
+static DataTable JsonToDataTable(string json, IEnumerable<string>? excludedProps = null)
 {
     var token = JToken.Parse(json);
 
     // zakładamy, że właściwość "value" zawiera kolekcję obiektów
-    var array = token["value"] as JArray;
+    var array = token["value"] as JArray ?? token as JArray;
     if (array == null || !array.Any())
         return new DataTable();
 
+    var excluded = new HashSet<string>(
+        excludedProps ?? Array.Empty<string>(),
+        StringComparer.OrdinalIgnoreCase
+    );
+
     var table = new DataTable();
 
-    // Kolumny na podstawie pierwszego obiektu
+    // Kolumny
     var first = (JObject)array.First;
     foreach (var prop in first.Properties())
+    {
+        if (excluded.Contains(prop.Name))
+            continue;
+
         table.Columns.Add(prop.Name);
+    }
 
     // Dane
     foreach (JObject obj in array)
     {
         var row = table.NewRow();
         foreach (var prop in obj.Properties())
+        {
+            if (excluded.Contains(prop.Name))
+                continue;
+
             row[prop.Name] = prop.Value?.ToString() ?? string.Empty;
+        }
         table.Rows.Add(row);
     }
 
