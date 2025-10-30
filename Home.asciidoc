@@ -1,37 +1,42 @@
 using System;
 using System.Data;
 using System.Data.SqlClient;
+using System.Threading.Tasks;
 
 public class BulkCopyHelper
 {
-    public static void BulkCopyWithIdentity(DataTable dataTable, string connectionString, string destinationTableName, int batchSize = 5000)
+    public static async Task BulkCopyWithIdentityAsync(DataTable dataTable, string connectionString, string destinationTableName, int batchSize = 5000, int timeout = 60)
     {
         using (var connection = new SqlConnection(connectionString))
         {
-            connection.Open();
+            await connection.OpenAsync();
             
             using (var bulkCopy = new SqlBulkCopy(connection))
             {
                 bulkCopy.DestinationTableName = destinationTableName;
-                bulkCopy.BatchSize = batchSize; // Ustawienie rozmiaru batcha
+                bulkCopy.BatchSize = batchSize;
+                bulkCopy.BulkCopyTimeout = timeout;
+                bulkCopy.NotifyAfter = batchSize;
                 
-                // Mapowanie kolumn - pomijamy kolumnę Id, która będzie generowana automatycznie
+                // Opcjonalne: zdarzenie do śledzenia postępu
+                bulkCopy.SqlRowsCopied += (sender, e) => 
+                {
+                    Console.WriteLine($"Copied {e.RowsCopied} rows so far...");
+                };
+                
+                // Mapowanie kolumn - pomijamy kolumnę Id
                 foreach (DataColumn column in dataTable.Columns)
                 {
-                    if (column.ColumnName != "Id") // Pomijamy kolumnę Id jeśli istnieje
+                    if (column.ColumnName != "Id")
                     {
                         bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
                     }
                 }
                 
-                // Ustawienie opcji dla kolumny identity
-                var options = SqlBulkCopyOptions.KeepIdentity;
-                bulkCopy.BulkCopyTimeout = 60; // 60 sekund timeout
-                
                 try
                 {
-                    bulkCopy.WriteToServer(dataTable);
-                    Console.WriteLine($"Bulk copy completed successfully. Batch size: {batchSize}");
+                    await bulkCopy.WriteToServerAsync(dataTable);
+                    Console.WriteLine($"Bulk copy completed successfully. Total rows: {dataTable.Rows.Count}, Batch size: {batchSize}");
                 }
                 catch (Exception ex)
                 {
