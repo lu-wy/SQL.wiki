@@ -1,14 +1,1 @@
-static void BulkInsertToSql(DataTable table, string connectionString, string tableName)
-    {
-        using var conn = new SqlConnection(connectionString);
-        conn.Open();
-
-        using var bulkCopy = new SqlBulkCopy(conn)
-        {
-            DestinationTableName = tableName,
-            BatchSize = 5000,
-            BulkCopyTimeout = 0 // bez limitu czasu
-        };
-
-        bulkCopy.WriteToServer(table);
-    }
+string pattern = @"^\[([a-zA-Z0-9_]+)\]\.\[([a-zA-Z0-9_]+)\]$";
