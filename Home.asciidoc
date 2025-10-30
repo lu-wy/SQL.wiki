@@ -1,60 +1,27 @@
-using System;
-using System.Data;
-using System.Data.SqlClient;
-using Newtonsoft.Json.Linq;
-
-class Program
+static DataTable JsonToDataTable(string json)
 {
-    static void Main()
+    var token = JToken.Parse(json);
+
+    // zakładamy, że właściwość "value" zawiera kolekcję obiektów
+    var array = token["value"] as JArray;
+    if (array == null || !array.Any())
+        return new DataTable();
+
+    var table = new DataTable();
+
+    // Kolumny na podstawie pierwszego obiektu
+    var first = (JObject)array.First;
+    foreach (var prop in first.Properties())
+        table.Columns.Add(prop.Name);
+
+    // Dane
+    foreach (JObject obj in array)
     {
-        string json = @"[
-            { ""id"": 1, ""name"": ""Alice"", ""age"": 25 },
-            { ""id"": 2, ""name"": ""Bob"", ""age"": 30 }
-        ]";
-
-        string connectionString = "Server=localhost;Database=TestDb;Trusted_Connection=True;";
-        string tableName = "MyTable"; // tabela musi istnieć!
-
-        var table = JsonToDataTable(json);
-        BulkInsertToSql(table, connectionString, tableName);
+        var row = table.NewRow();
+        foreach (var prop in obj.Properties())
+            row[prop.Name] = prop.Value?.ToString() ?? string.Empty;
+        table.Rows.Add(row);
     }
 
-    static DataTable JsonToDataTable(string json)
-    {
-        var array = JArray.Parse(json);
-        var table = new DataTable();
-
-        if (!array.Any()) return table;
-
-        // Kolumny z pierwszego obiektu
-        var first = (JObject)array.First;
-        foreach (var prop in first.Properties())
-            table.Columns.Add(prop.Name);
-
-        // Dane
-        foreach (JObject obj in array)
-        {
-            var row = table.NewRow();
-            foreach (var prop in obj.Properties())
-                row[prop.Name] = prop.Value?.ToString() ?? string.Empty;
-            table.Rows.Add(row);
-        }
-
-        return table;
-    }
-
-    static void BulkInsertToSql(DataTable table, string connectionString, string tableName)
-    {
-        using var conn = new SqlConnection(connectionString);
-        conn.Open();
-
-        using var bulkCopy = new SqlBulkCopy(conn)
-        {
-            DestinationTableName = tableName,
-            BatchSize = 5000,
-            BulkCopyTimeout = 0 // bez limitu czasu
-        };
-
-        bulkCopy.WriteToServer(table);
-    }
+    return table;
 }
