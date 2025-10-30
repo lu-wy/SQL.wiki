@@ -1,1 +1,44 @@
-/* @"^\[([a-zA-Z0-9_]+)\]\.\[([a-zA-Z0-9_]+)\]$" */
+using System;
+using System.Data;
+using System.Data.SqlClient;
+
+public class BulkCopyHelper
+{
+    public static void BulkCopyWithIdentity(DataTable dataTable, string connectionString, string destinationTableName, int batchSize = 5000)
+    {
+        using (var connection = new SqlConnection(connectionString))
+        {
+            connection.Open();
+            
+            using (var bulkCopy = new SqlBulkCopy(connection))
+            {
+                bulkCopy.DestinationTableName = destinationTableName;
+                bulkCopy.BatchSize = batchSize; // Ustawienie rozmiaru batcha
+                
+                // Mapowanie kolumn - pomijamy kolumnę Id, która będzie generowana automatycznie
+                foreach (DataColumn column in dataTable.Columns)
+                {
+                    if (column.ColumnName != "Id") // Pomijamy kolumnę Id jeśli istnieje
+                    {
+                        bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+                    }
+                }
+                
+                // Ustawienie opcji dla kolumny identity
+                var options = SqlBulkCopyOptions.KeepIdentity;
+                bulkCopy.BulkCopyTimeout = 60; // 60 sekund timeout
+                
+                try
+                {
+                    bulkCopy.WriteToServer(dataTable);
+                    Console.WriteLine($"Bulk copy completed successfully. Batch size: {batchSize}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error during bulk copy: {ex.Message}");
+                    throw;
+                }
+            }
+        }
+    }
+}
