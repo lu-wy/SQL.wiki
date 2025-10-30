@@ -1,47 +1,14 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using Newtonsoft.Json.Linq;
-
-static DataTable JsonToDataTable(string json, IEnumerable<string>? excludedProps = null)
-{
-    var token = JToken.Parse(json);
-
-    // zakładamy, że właściwość "value" zawiera kolekcję obiektów
-    var array = token["value"] as JArray ?? token as JArray;
-    if (array == null || !array.Any())
-        return new DataTable();
-
-    var excluded = new HashSet<string>(
-        excludedProps ?? Array.Empty<string>(),
-        StringComparer.OrdinalIgnoreCase
-    );
-
-    var table = new DataTable();
-
-    // Kolumny
-    var first = (JObject)array.First;
-    foreach (var prop in first.Properties())
+static void BulkInsertToSql(DataTable table, string connectionString, string tableName)
     {
-        if (excluded.Contains(prop.Name))
-            continue;
+        using var conn = new SqlConnection(connectionString);
+        conn.Open();
 
-        table.Columns.Add(prop.Name);
-    }
-
-    // Dane
-    foreach (JObject obj in array)
-    {
-        var row = table.NewRow();
-        foreach (var prop in obj.Properties())
+        using var bulkCopy = new SqlBulkCopy(conn)
         {
-            if (excluded.Contains(prop.Name))
-                continue;
+            DestinationTableName = tableName,
+            BatchSize = 5000,
+            BulkCopyTimeout = 0 // bez limitu czasu
+        };
 
-            row[prop.Name] = prop.Value?.ToString() ?? string.Empty;
-        }
-        table.Rows.Add(row);
+        bulkCopy.WriteToServer(table);
     }
-
-    return table;
-}
