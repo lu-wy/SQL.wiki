@@ -1,16 +1,18 @@
-// Tworzymy obiekt z pełnymi danymi
-            var rowDict = new Dictionary<string, object>
+f (dec1 != dec2)
+        {
+            var entry = new Dictionary<string, object>
             {
-                ["CompositeKey"] = key,
-                ["Table1"] = new Dictionary<string, object>
+                ["Table1"] = row1 != null ? header1.Zip(row1, (h, v) => new { h, v })
+                                           .ToDictionary(x => x.h, x => x.v) : null,
+                ["Table2"] = row2 != null ? header2.Zip(row2, (h, v) => new { h, v })
+                                           .ToDictionary(x => x.h, x => x.v) : null,
+                ["MeasureDifference"] = new
                 {
-                    ["Values"] = dict1.ContainsKey(key) ? table1.Skip(1).First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key) : null
-                },
-                ["Table2"] = new Dictionary<string, object>
-                {
-                    ["Values"] = dict2.ContainsKey(key) ? table2.Skip(1).First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key) : null
-                },
-                ["MeasureDifference"] = new { Table1 = dec1, Table2 = dec2 }
+                    Table1 = dec1,
+                    Table2 = dec2,
+                    Diff = dec2 - dec1
+                }
             };
 
-            differences.Add(rowDict);
+            differences[key] = entry;
+        }
