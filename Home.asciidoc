@@ -1,39 +1,66 @@
 using System;
 using System.Collections.Generic;
-using System.Data.OleDb;
-using System.Threading.Tasks;
+using System.Linq;
 
-public static class DaxHelper
+public static class DataComparer
 {
-    public static async Task<List<T>> ExecuteDaxAsync<T>(string connectionString, string daxQuery)
+    public static ComparisonResult CompareTables(
+        List<List<object>> table1,
+        List<List<object>> table2,
+        string measureColumn)
     {
-        var result = new List<T>();
+        if (table1 == null || table2 == null)
+            throw new ArgumentNullException("Tabele nie mogą być null");
 
-        await using var conn = new OleDbConnection(connectionString);
-        await conn.OpenAsync();
+        // Nagłówki
+        var header1 = table1[0].Select(x => x.ToString()).ToList();
+        var header2 = table2[0].Select(x => x.ToString()).ToList();
 
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = daxQuery;
+        // Sprawdzenie zgodności kolumn
+        if (!header1.SequenceEqual(header2))
+            throw new InvalidOperationException("Kolumny w tabelach nie są identyczne!");
 
-        await using var reader = await cmd.ExecuteReaderAsync();
+        // Znajdź indeks kolumny measure
+        int measureIndex = header1.IndexOf(measureColumn);
+        if (measureIndex < 0)
+            throw new InvalidOperationException($"Measure '{measureColumn}' nie znaleziono w nagłówkach.");
 
-        // pierwszy wiersz = nagłówki
-        var header = new List<object>();
-        for (int i = 0; i < reader.FieldCount; i++)
-            header.Add(reader.GetName(i));
-        result.Add((T)(object)header);
+        // Kolumny klucza (wszystkie poza measure)
+        var keyIndices = Enumerable.Range(0, header1.Count).Where(i => i != measureIndex).ToList();
 
-        // kolejne wiersze
-        while (await reader.ReadAsync())
+        // Grupowanie tabel po kluczu
+        var dict1 = table1.Skip(1)
+                          .GroupBy(row => string.Join("|", keyIndices.Select(i => row[i]?.ToString() ?? "")))
+                          .ToDictionary(g => g.Key, g => g.Select(r => r[measureIndex]).FirstOrDefault());
+
+        var dict2 = table2.Skip(1)
+                          .GroupBy(row => string.Join("|", keyIndices.Select(i => row[i]?.ToString() ?? "")))
+                          .ToDictionary(g => g.Key, g => g.Select(r => r[measureIndex]).FirstOrDefault());
+
+        var result = new ComparisonResult();
+
+        // Porównanie wartości
+        var allKeys = dict1.Keys.Union(dict2.Keys);
+
+        foreach (var key in allKeys)
         {
-            var row = new List<object>();
-            for (int i = 0; i < reader.FieldCount; i++)
+            dict1.TryGetValue(key, out var val1);
+            dict2.TryGetValue(key, out var val2);
+
+            // Jeśli różne
+            if (!Equals(val1, val2))
             {
-                object val = reader.GetValue(i);
-                if (val == DBNull.Value) val = null!;
-                row.Add(val);
+                // Rozbij key na kolumny
+                var keyParts = key.Split('|');
+                var rowDict = new Dictionary<string, object>();
+                for (int i = 0; i < keyIndices.Count; i++)
+                    rowDict[header1[keyIndices[i]]] = keyParts[i];
+
+                rowDict[measureColumn + "_Table1"] = val1;
+                rowDict[measureColumn + "_Table2"] = val2;
+
+                result.Differences.Add(rowDict);
             }
-            result.Add((T)(object)row);
         }
 
         return result;
