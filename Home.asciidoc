@@ -1,19 +1,19 @@
-ublic static List<T> ToList<T>(this DataTable table) where T : new()
+using System.Data;
+using System.Collections.Generic;
+
+public static List<List<object>> DataTableToListOfLists(DataTable table)
 {
-    var list = new List<T>();
-    var props = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+    var result = new List<List<object>>();
 
     foreach (DataRow row in table.Rows)
     {
-        var obj = new T();
-        foreach (var prop in props)
+        var rowList = new List<object>();
+        foreach (DataColumn col in table.Columns)
         {
-            if (table.Columns.Contains(prop.Name) && row[prop.Name] != DBNull.Value)
-            {
-                prop.SetValue(obj, Convert.ChangeType(row[prop.Name], prop.PropertyType));
-            }
+            rowList.Add(row[col]);
         }
-        list.Add(obj);
+        result.Add(rowList);
     }
-    return list;
+
+    return result;
 }
