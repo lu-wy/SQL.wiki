@@ -1,69 +1,56 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Data;
+using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
+using System.Threading.Tasks;
 
-public static class DataComparer
+public static class SqlHelper
 {
-    public static List<Dictionary<string, object>> CompareTables(
-        List<List<object>> table1,
-        List<List<object>> table2,
-        string measureColumn)
+    public static async Task<DataTable> ExecuteSelectAsync(
+        string connectionString,
+        string selectQuery)
     {
-        if (table1 == null || table2 == null)
-            throw new ArgumentNullException("Tabele nie mogą być null");
+        if (string.IsNullOrWhiteSpace(selectQuery))
+            throw new ArgumentException("Zapytanie SELECT nie może być puste.", nameof(selectQuery));
 
-        // Nagłówki
-        var header1 = table1[0].Select(x => x.ToString()).ToList();
-        var header2 = table2[0].Select(x => x.ToString()).ToList();
+        // Walidacja: musi zaczynać się od SELECT (ignoring leading whitespace)
+        if (!Regex.IsMatch(selectQuery, @"^\s*SELECT\b", RegexOptions.IgnoreCase))
+            throw new InvalidOperationException("Dozwolone są tylko zapytania zaczynające się od SELECT.");
 
-        // Sprawdzenie zgodności kolumn
-        if (!header1.SequenceEqual(header2))
-            throw new InvalidOperationException("Kolumny w tabelach nie są identyczne!");
-
-        // Indeks kolumny measure
-        int measureIndex = header1.IndexOf(measureColumn);
-        if (measureIndex < 0)
-            throw new InvalidOperationException($"Measure '{measureColumn}' nie znaleziono w nagłówkach.");
-
-        // Kolumny klucza = wszystkie poza measure
-        var keyIndices = Enumerable.Range(0, header1.Count)
-                                   .Where(i => i != measureIndex)
-                                   .ToList();
-
-        // Grupowanie tabel po kluczu
-        var dict1 = table1.Skip(1)
-                          .GroupBy(row => string.Join("|", keyIndices.Select(i => row[i]?.ToString() ?? "")))
-                          .ToDictionary(g => g.Key, g => g.Select(r => r[measureIndex]).FirstOrDefault());
-
-        var dict2 = table2.Skip(1)
-                          .GroupBy(row => string.Join("|", keyIndices.Select(i => row[i]?.ToString() ?? "")))
-                          .ToDictionary(g => g.Key, g => g.Select(r => r[measureIndex]).FirstOrDefault());
-
-        var differences = new List<Dictionary<string, object>>();
-
-        // Porównanie wartości
-        var allKeys = dict1.Keys.Union(dict2.Keys);
-
-        foreach (var key in allKeys)
+        // Zabroń średników i komentarzy (prosty check)
+        if (selectQuery.Contains(";") || selectQuery.IndexOf("--", StringComparison.Ordinal) >= 0 ||
+            selectQuery.IndexOf("/*", StringComparison.Ordinal) >= 0)
         {
-            dict1.TryGetValue(key, out var val1);
-            dict2.TryGetValue(key, out var val2);
-
-            if (!Equals(val1, val2))
-            {
-                var keyParts = key.Split('|');
-                var rowDict = new Dictionary<string, object>();
-
-                for (int i = 0; i < keyIndices.Count; i++)
-                    rowDict[header1[keyIndices[i]]] = keyParts[i];
-
-                rowDict[measureColumn + "_Table1"] = val1;
-                rowDict[measureColumn + "_Table2"] = val2;
-
-                differences.Add(rowDict);
-            }
+            throw new InvalidOperationException("Zapytanie nie może zawierać średnika ani komentarzy.");
         }
 
-        return differences;
+        var table = new DataTable();
+
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync();
+
+        // Używamy BeginTransaction() (zwraca SqlTransaction), nie BeginTransactionAsync()
+        using var transaction = conn.BeginTransaction();
+
+        try
+        {
+            using var cmd = new SqlCommand(selectQuery, conn, transaction)
+            {
+                CommandType = CommandType.Text,
+                CommandTimeout = 0
+            };
+
+            using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess);
+            table.Load(reader);
+
+            transaction.Commit();
+        }
+        catch
+        {
+            try { transaction.Rollback(); } catch { /* ignore rollback errors */ }
+            throw;
+        }
+
+        return table;
     }
 }
