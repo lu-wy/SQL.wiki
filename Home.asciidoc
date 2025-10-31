@@ -1,42 +1,19 @@
-using System.Data;
-using Microsoft.Data.SqlClient;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-
-public static class SqlHelper
+ublic static List<T> ToList<T>(this DataTable table) where T : new()
 {
-    public static async Task<DataTable> BulkReadTableAsync(
-        string connectionString,
-        string tableName)
+    var list = new List<T>();
+    var props = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+    foreach (DataRow row in table.Rows)
     {
-        var table = new DataTable();
-
-        await using var conn = new SqlConnection(connectionString);
-        await conn.OpenAsync();
-
-        await using var transaction = await conn.BeginTransactionAsync();
-
-        try
+        var obj = new T();
+        foreach (var prop in props)
         {
-            await using var cmd = new SqlCommand("usp_SelectAllFromTable", conn, transaction)
+            if (table.Columns.Contains(prop.Name) && row[prop.Name] != DBNull.Value)
             {
-                CommandType = CommandType.StoredProcedure,
-                CommandTimeout = 0
-            };
-
-            cmd.Parameters.AddWithValue("@TableName", tableName);
-
-            using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess);
-            table.Load(reader);
-
-            await transaction.CommitAsync();
+                prop.SetValue(obj, Convert.ChangeType(row[prop.Name], prop.PropertyType));
+            }
         }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-
-        return table;
+        list.Add(obj);
     }
+    return list;
 }
