@@ -1,56 +1,16 @@
-using System;
-using System.Data;
-using System.Text.RegularExpressions;
-using Microsoft.Data.SqlClient;
-using System.Threading.Tasks;
-
-public static class SqlHelper
-{
-    public static async Task<DataTable> ExecuteSelectAsync(
-        string connectionString,
-        string selectQuery)
-    {
-        if (string.IsNullOrWhiteSpace(selectQuery))
-            throw new ArgumentException("Zapytanie SELECT nie może być puste.", nameof(selectQuery));
-
-        // Walidacja: musi zaczynać się od SELECT (ignoring leading whitespace)
-        if (!Regex.IsMatch(selectQuery, @"^\s*SELECT\b", RegexOptions.IgnoreCase))
-            throw new InvalidOperationException("Dozwolone są tylko zapytania zaczynające się od SELECT.");
-
-        // Zabroń średników i komentarzy (prosty check)
-        if (selectQuery.Contains(";") || selectQuery.IndexOf("--", StringComparison.Ordinal) >= 0 ||
-            selectQuery.IndexOf("/*", StringComparison.Ordinal) >= 0)
-        {
-            throw new InvalidOperationException("Zapytanie nie może zawierać średnika ani komentarzy.");
-        }
-
-        var table = new DataTable();
-
-        await using var conn = new SqlConnection(connectionString);
-        await conn.OpenAsync();
-
-        // Używamy BeginTransaction() (zwraca SqlTransaction), nie BeginTransactionAsync()
-        using var transaction = conn.BeginTransaction();
-
-        try
-        {
-            using var cmd = new SqlCommand(selectQuery, conn, transaction)
+// Tworzymy obiekt z pełnymi danymi
+            var rowDict = new Dictionary<string, object>
             {
-                CommandType = CommandType.Text,
-                CommandTimeout = 0
+                ["CompositeKey"] = key,
+                ["Table1"] = new Dictionary<string, object>
+                {
+                    ["Values"] = dict1.ContainsKey(key) ? table1.Skip(1).First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key) : null
+                },
+                ["Table2"] = new Dictionary<string, object>
+                {
+                    ["Values"] = dict2.ContainsKey(key) ? table2.Skip(1).First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key) : null
+                },
+                ["MeasureDifference"] = new { Table1 = dec1, Table2 = dec2 }
             };
 
-            using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess);
-            table.Load(reader);
-
-            transaction.Commit();
-        }
-        catch
-        {
-            try { transaction.Rollback(); } catch { /* ignore rollback errors */ }
-            throw;
-        }
-
-        return table;
-    }
-}
+            differences.Add(rowDict);
