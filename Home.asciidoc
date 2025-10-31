@@ -1,16 +1,21 @@
+using System;
 using System.Data;
 using System.Collections.Generic;
 
-public static List<List<object>> DataTableToListOfLists(DataTable table)
+public static List<List<T>> DataTableToListOfLists<T>(DataTable table)
 {
-    var result = new List<List<object>>();
+    var result = new List<List<T>>();
 
     foreach (DataRow row in table.Rows)
     {
-        var rowList = new List<object>();
+        var rowList = new List<T>();
         foreach (DataColumn col in table.Columns)
         {
-            rowList.Add(row[col]);
+            object value = row[col];
+            if (value == DBNull.Value)
+                rowList.Add(default!); // lub default(T)
+            else
+                rowList.Add((T)Convert.ChangeType(value, typeof(T)));
         }
         result.Add(rowList);
     }
