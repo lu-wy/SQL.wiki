@@ -1,18 +1,1 @@
-f (dec1 != dec2)
-        {
-            var entry = new Dictionary<string, object>
-            {
-                ["Table1"] = row1 != null ? header1.Zip(row1, (h, v) => new { h, v })
-                                           .ToDictionary(x => x.h, x => x.v) : null,
-                ["Table2"] = row2 != null ? header2.Zip(row2, (h, v) => new { h, v })
-                                           .ToDictionary(x => x.h, x => x.v) : null,
-                ["MeasureDifference"] = new
-                {
-                    Table1 = dec1,
-                    Table2 = dec2,
-                    Diff = dec2 - dec1
-                }
-            };
-
-            differences[key] = entry;
-        }
+^(?:\[(?:[A-Za-z0-9_]+)\]|[A-Za-z_][A-Za-z0-9_]*)(?:\.(?:\[(?:[A-Za-z0-9_]+)\]|[A-Za-z_][A-Za-z0-9_]*))?$
