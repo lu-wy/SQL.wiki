@@ -1,24 +1,20 @@
- public async Task<DataTable> BulkReadTableAsync(string tableName)
+using System.Data;
+using System.Data.OleDb;
+
+public async Task<DataTable> ReadTableOleDbAsync(string tableName)
+{
+    var table = new DataTable(tableName);
+
+    using var connection = new OleDbConnection("Provider=SQLOLEDB;Data Source=localhost;Initial Catalog=MyDb;Integrated Security=SSPI;");
+    using var command = new OleDbCommand
     {
-        if (string.IsNullOrWhiteSpace(tableName))
-            throw new ArgumentException("Table name cannot be null or empty.", nameof(tableName));
+        Connection = connection,
+        CommandType = CommandType.TableDirect,
+        CommandText = tableName
+    };
 
-        var dataTable = new DataTable(tableName);
+    using var adapter = new OleDbDataAdapter(command);
 
-        await using var connection = new SqlConnection(_connectionString);
-        await using var adapter = new SqlDataAdapter
-        {
-            SelectCommand = new SqlCommand
-            {
-                Connection = connection,
-                CommandType = CommandType.TableDirect,
-                CommandText = tableName
-            }
-        };
-
-        await connection.OpenAsync();
-
-        await Task.Run(() => adapter.Fill(dataTable));
-
-        return dataTable;
-    }
+    await Task.Run(() => adapter.Fill(table));
+    return table;
+}
