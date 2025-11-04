@@ -1,1 +1,7 @@
-^(?:\[(?:[A-Za-z0-9_]+)\]|[A-Za-z_][A-Za-z0-9_]*)(?:\.(?:\[(?:[A-Za-z0-9_]+)\]|[A-Za-z_][A-Za-z0-9_]*))?$
+["Values"] = dict1.ContainsKey(key)
+    ? header1.Zip(
+        table1.Skip(1)
+              .First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key),
+        (h, v) => new { h, v }
+      ).ToDictionary(x => x.h, x => x.v)
+    : null
