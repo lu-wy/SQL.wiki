@@ -1,7 +1,24 @@
-["Values"] = dict1.ContainsKey(key)
-    ? header1.Zip(
-        table1.Skip(1)
-              .First(r => string.Join("|", keyIndices.Select(i => r[i]?.ToString() ?? "")) == key),
-        (h, v) => new { h, v }
-      ).ToDictionary(x => x.h, x => x.v)
-    : null
+ public async Task<DataTable> BulkReadTableAsync(string tableName)
+    {
+        if (string.IsNullOrWhiteSpace(tableName))
+            throw new ArgumentException("Table name cannot be null or empty.", nameof(tableName));
+
+        var dataTable = new DataTable(tableName);
+
+        await using var connection = new SqlConnection(_connectionString);
+        await using var adapter = new SqlDataAdapter
+        {
+            SelectCommand = new SqlCommand
+            {
+                Connection = connection,
+                CommandType = CommandType.TableDirect,
+                CommandText = tableName
+            }
+        };
+
+        await connection.OpenAsync();
+
+        await Task.Run(() => adapter.Fill(dataTable));
+
+        return dataTable;
+    }
