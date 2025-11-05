@@ -1,52 +1,10 @@
-using System;
-using System.Data;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using Microsoft.Data.SqlClient;
-
-public static class DbUtils
+string ReplaceDaxListPlaceholder(string dax, string placeholder, IEnumerable<object> values)
 {
-    public static async Task BulkReplaceAsync(string connectionString, string tableName, DataTable data)
-    {
-        if (string.IsNullOrWhiteSpace(tableName))
-            throw new ArgumentException("Table name cannot be empty.");
+    var formattedValues = values
+        .Select(v => v is string s ? $"'{s.Replace("'", "''")}'" : v.ToString())
+        .ToArray();
 
-        // ✅ Walidacja — tylko litery, cyfry i podkreślenia
-        if (!Regex.IsMatch(tableName, @"^[A-Za-z0-9_]+$"))
-            throw new ArgumentException($"Invalid table name: {tableName}");
+    string daxList = string.Join(", ", formattedValues);
 
-        // ✅ Escapowanie nazwy tabeli
-        string safeTableName = "[" + tableName.Replace("]", "]]") + "]";
-
-        await using var conn = new SqlConnection(connectionString);
-        await conn.OpenAsync();
-
-        await using var transaction = await conn.BeginTransactionAsync();
-
-        try
-        {
-            // 1️⃣ Truncate
-            string truncateSql = $"TRUNCATE TABLE {safeTableName}";
-            await using (var truncateCmd = new SqlCommand(truncateSql, conn, (SqlTransaction)transaction))
-            {
-                await truncateCmd.ExecuteNonQueryAsync();
-            }
-
-            // 2️⃣ Bulk insert
-            await using (var bulk = new SqlBulkCopy(conn, SqlBulkCopyOptions.TableLock, (SqlTransaction)transaction))
-            {
-                bulk.DestinationTableName = safeTableName;
-                await bulk.WriteToServerAsync(data);
-            }
-
-            // 3️⃣ Zatwierdzenie
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            // ⛔ Wycofanie w razie błędu
-            await transaction.RollbackAsync();
-            throw;
-        }
-    }
+    return dax.Replace(placeholder, daxList);
 }
