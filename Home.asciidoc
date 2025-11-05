@@ -1,10 +1,1 @@
-string ReplaceDaxListPlaceholder(string dax, string placeholder, IEnumerable<object> values)
-{
-    var formattedValues = values
-        .Select(v => v is string s ? $"'{s.Replace("'", "''")}'" : v.ToString())
-        .ToArray();
-
-    string daxList = string.Join(", ", formattedValues);
-
-    return dax.Replace(placeholder, daxList);
-}
+? $"\"{s.Replace("\"", "\"\"")}\""
