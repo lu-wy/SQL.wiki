@@ -1,1 +1,28 @@
-? $"\"{s.Replace("\"", "\"\"")}\""
+public static byte[] CompressJsonToVarbinary(string json, bool writeIndented = true)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
+        {
+            // Opcjonalne formatowanie JSON
+            string formattedJson = writeIndented 
+                ? FormatJson(json) 
+                : json;
+
+            // Kompresja do GZip
+            using (var memoryStream = new MemoryStream())
+            {
+                using (var gzipStream = new GZipStream(memoryStream, CompressionMode.Compress))
+                {
+                    byte[] jsonBytes = Encoding.UTF8.GetBytes(formattedJson);
+                    gzipStream.Write(jsonBytes, 0, jsonBytes.Length);
+                }
+                return memoryStream.ToArray();
+            }
+        }
+        catch (Exception ex)
+        {
+            throw new Exception("Błąd podczas kompresji JSON", ex);
+        }
+    }
