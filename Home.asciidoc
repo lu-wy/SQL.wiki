@@ -1,28 +1,19 @@
-public static byte[] CompressJsonToVarbinary(string json, bool writeIndented = true)
+public static class JsonCompressor
+{
+    public static byte[] CompressJsonToVarbinary(string json)
     {
         if (string.IsNullOrEmpty(json))
             return null;
 
-        try
+        byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
+        
+        using (var output = new MemoryStream())
         {
-            // Opcjonalne formatowanie JSON
-            string formattedJson = writeIndented 
-                ? FormatJson(json) 
-                : json;
-
-            // Kompresja do GZip
-            using (var memoryStream = new MemoryStream())
+            using (var gzip = new GZipStream(output, CompressionMode.Compress))
             {
-                using (var gzipStream = new GZipStream(memoryStream, CompressionMode.Compress))
-                {
-                    byte[] jsonBytes = Encoding.UTF8.GetBytes(formattedJson);
-                    gzipStream.Write(jsonBytes, 0, jsonBytes.Length);
-                }
-                return memoryStream.ToArray();
+                gzip.Write(jsonBytes, 0, jsonBytes.Length);
             }
-        }
-        catch (Exception ex)
-        {
-            throw new Exception("Błąd podczas kompresji JSON", ex);
+            return output.ToArray();
         }
     }
+}
