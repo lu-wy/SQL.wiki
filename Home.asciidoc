@@ -1,19 +1,62 @@
-public static class JsonCompressor
+public DataTable JsonToDataTableD365(string json)
 {
-    public static byte[] CompressJsonToVarbinary(string json)
+    DataTable dataTable = new DataTable();
+    
+    try
     {
-        if (string.IsNullOrEmpty(json))
-            return null;
-
-        byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
+        JArray array = JArray.Parse(json);
         
-        using (var output = new MemoryStream())
+        // Tworzymy kolumny
+        if (array.Count > 0)
         {
-            using (var gzip = new GZipStream(output, CompressionMode.Compress))
+            JObject firstObj = (JObject)array.First;
+            foreach (JProperty prop in firstObj.Properties())
             {
-                gzip.Write(jsonBytes, 0, jsonBytes.Length);
+                dataTable.Columns.Add(prop.Name, typeof(string));
             }
-            return output.ToArray();
         }
+        
+        // Wypełniamy wiersze
+        foreach (JObject obj in array.Cast<JObject>())
+        {
+            DataRow row = dataTable.NewRow();
+            
+            foreach (JProperty prop in obj.Properties())
+            {
+                string formattedValue = FormatValue(prop.Value);
+                row[prop.Name] = formattedValue;
+            }
+            
+            dataTable.Rows.Add(row);
+        }
+    }
+    catch (Exception ex)
+    {
+        throw new Exception($"Błąd konwersji JSON to DataTable: {ex.Message}");
+    }
+    
+    return dataTable;
+}
+
+private string FormatValue(JToken token)
+{
+    if (token == null || token.Type == JTokenType.Null)
+        return string.Empty;
+        
+    switch (token.Type)
+    {
+        case JTokenType.Date:
+            return ((DateTime)token).ToString("yyyy.MM.dd HH:mm:ss");
+            
+        case JTokenType.String:
+            // Sprawdzamy czy string może być datą
+            if (DateTime.TryParse(token.ToString(), out DateTime dateTime))
+            {
+                return dateTime.ToString("yyyy.MM.dd HH:mm:ss");
+            }
+            return token.ToString();
+            
+        default:
+            return token.ToString();
     }
 }
