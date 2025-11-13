@@ -1,2 +1,9 @@
-private static readonly string FixedForbiddenPatternsRegex = 
-    @"(?i)(;|\-\-|\/\*|\*\/|xp_|sp_|\bexec(ute)?\b|\bexecute\b|\binsert\b|\bupdate\b|\bdelete\b|\bdrop\b|\bcreate\b|\balter\b|\btruncate\b|\bshutdown\b|\bbackup\b|\brestore\b|\bgrant\b|\brevoke\b|\bdeny\b|\bopenrowset\b|\bopenquery\b|\bbulk\s+insert\b|\bwaitfor\b|\bdelay\b|@@\w+|char\(\d+\)|\bunion\s+select\s[^;]*from\s+(sys\.|information_schema\.|mysql\.|pg_catalog\.|master\.|msdb\.)|\bunion\s+select\s[^;]*(password|pwd|credit_card|ssn|personal))";
+string[] patterns = {
+        @"(?i);",           // czy średnik działa
+        @"(?i)--",          // czy komentarz działa  
+        @"(?i)\-\-",        // czy escaped komentarz działa
+        @"(?i)/\*",         // czy open comment działa
+        @"(?i)\*/",         // czy close comment działa
+        @"(?i)xp_",         // czy xp_ działa
+        @"(?i)sp_"          // czy sp_ działa
+    };
