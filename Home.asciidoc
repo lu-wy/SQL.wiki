@@ -1,1 +1,63 @@
-private static readonly string SafeUnionRegex = @"(?i)(;|\-\-|\/\*|\*\/|xp_|sp_|\bexec(ute)?\b|\bexecute\b|\binsert\b|\bupdate\b|\bdelete\b|\bdrop\b|\bcreate\b|\balter\b|\btruncate\b|\bshutdown\b|\bbackup\b|\brestore\b|\bgrant\b|\brevoke\b|\bdeny\b|\bopenrowset\b|\bopenquery\b|\bbulk\s+insert\b|\bwaitfor\b|\bdelay\b|@@\w+|char\(\d+\)|union\s+select\s+.*from\s+(sys|information_schema|mysql|pg_catalog|master|msdb)\.|union\s+select\s+.*(password|pwd|credit_card|ssn|personal))";
+public static void DebugRegex(string query)
+{
+    var patterns = new[]
+    {
+        @";",
+        @"\-\-",
+        @"\/\*",
+        @"\*\/",
+        @"xp_",
+        @"sp_",
+        @"\bexec(ute)?\b",
+        @"\bexecute\b",
+        @"\binsert\b",
+        @"\bupdate\b",
+        @"\bdelete\b",
+        @"\bdrop\b",
+        @"\bcreate\b",
+        @"\balter\b",
+        @"\btruncate\b",
+        @"\bshutdown\b",
+        @"\bbackup\b",
+        @"\brestore\b",
+        @"\bgrant\b",
+        @"\brevoke\b",
+        @"\bdeny\b",
+        @"\bopenrowset\b",
+        @"\bopenquery\b",
+        @"\bbulk\s+insert\b",
+        @"\bwaitfor\b",
+        @"\bdelay\b",
+        @"@@\w+",
+        @"char\(\d+\)",
+        @"\bunion\s+select\s[^;]*from\s+(sys\.|information_schema\.|mysql\.|pg_catalog\.|master\.|msdb\.)",
+        @"\bunion\s+select\s[^;]*(password|pwd|credit_card|ssn|personal)"
+    };
+
+    Console.WriteLine($"Checking query: {query}");
+    Console.WriteLine("=== DEBUG ===");
+    
+    for (int i = 0; i < patterns.Length; i++)
+    {
+        if (Regex.IsMatch(query, patterns[i], RegexOptions.IgnoreCase))
+        {
+            Console.WriteLine($"🚨 Pattern #{i+1} matched: {patterns[i]}");
+            var matches = Regex.Matches(query, patterns[i], RegexOptions.IgnoreCase);
+            foreach (Match match in matches)
+            {
+                Console.WriteLine($"   Found: '{match.Value}' at position {match.Index}");
+            }
+        }
+    }
+}
+
+// Uruchom to:
+DebugRegex(@"select
+dd.month,
+count(distinct r.tabl_recid) as r_qty
+from 
+mojaBaza.utt.tabel2_raw as r
+join cos_cos.dim.DimDate as dd
+on convert(dat,r.accDate) =dd.Date
+group by 
+dd.Month");
