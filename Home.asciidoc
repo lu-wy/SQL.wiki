@@ -1,7 +1,1 @@
-var pattern =
-    @"^(?!.*(--|/\*|\*/|;|\bsp_\w+\b|\bxp_\w+\b" +
-    @"|(?<![A-Za-z0-9_])(exec(ute)?)(?![A-Za-z0-9_])" +
-    @"|(?<![A-Za-z0-9_])(insert|update|delete|drop|create|alter|truncate|shutdown|grant|revoke|backup|restore)(?![A-Za-z0-9_])" +
-    @"|(?<![A-Za-z0-9_])open[\s\-_]*(?:rowset|query)(?![A-Za-z0-9_])" +
-    @"|(?<![A-Za-z0-9_])bulk[\s\-_]*insert(?![A-Za-z0-9_])" +
-    @"))\s*(?:DEFINE\b[\s\S]*?)?\s*EVALUATE\b[\s\S]{1,50000}$";
+private static readonly string SafeUnionRegex = @"(?i)(;|\-\-|\/\*|\*\/|xp_|sp_|\bexec(ute)?\b|\bexecute\b|\binsert\b|\bupdate\b|\bdelete\b|\bdrop\b|\bcreate\b|\balter\b|\btruncate\b|\bshutdown\b|\bbackup\b|\brestore\b|\bgrant\b|\brevoke\b|\bdeny\b|\bopenrowset\b|\bopenquery\b|\bbulk\s+insert\b|\bwaitfor\b|\bdelay\b|@@\w+|char\(\d+\)|union\s+select\s+.*from\s+(sys|information_schema|mysql|pg_catalog|master|msdb)\.|union\s+select\s+.*(password|pwd|credit_card|ssn|personal))";
