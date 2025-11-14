@@ -1,3 +1,2 @@
-
-@"^\s*EVALUATE\s+(?!.*(?i)(;|--|/\*|\*/|xp_|sp_|\b(exec(ute)?|insert|update|delete|drop|create|alter|truncate|openrowset|openquery)\b)).*$"
-
+private static readonly string DaxWithForbiddenPatterns = 
+    @"^\s*EVALUATE\s+(?!.*(?i)(;|--|/\*|\*/|xp_|sp_|\b(exec(ute)?|insert|update|delete|drop|create|alter|truncate|shutdown|backup|restore|grant|revoke|deny|openrowset|openquery|bulk\s+insert)\b)).*$";
