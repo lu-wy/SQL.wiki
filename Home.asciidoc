@@ -1,9 +1,3 @@
-string[] patterns = {
-        @"(?i);",           // czy średnik działa
-        @"(?i)--",          // czy komentarz działa  
-        @"(?i)\-\-",        // czy escaped komentarz działa
-        @"(?i)/\*",         // czy open comment działa
-        @"(?i)\*/",         // czy close comment działa
-        @"(?i)xp_",         // czy xp_ działa
-        @"(?i)sp_"          // czy sp_ działa
-    };
+
+@"^\s*EVALUATE\s+(?!.*(?i)(;|--|/\*|\*/|xp_|sp_|\b(exec(ute)?|insert|update|delete|drop|create|alter|truncate|openrowset|openquery)\b)).*$"
+
