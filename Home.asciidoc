@@ -1,5 +1,7 @@
- .Where(t =>
-        (tests == null || !tests.Any() || tests.Any(u => u.Equals(t.testName))) &&
-        (traits == null || !traits.Any() || traits.Any(tr => tr.Equals(t.testcategory)))
-    )
-    .ToList();
+/// <summary>
+/// Dynamically filters the collection based on the provided lists.
+/// If 'tests' is provided and not empty, elements are filtered by t.testName.
+/// If 'traits' is provided and not empty, elements are filtered by t.testcategory.
+/// Both filters are applied together: only elements matching **both** conditions are returned.
+/// If neither list is provided or both are empty, all elements are returned.
+/// </summary>
