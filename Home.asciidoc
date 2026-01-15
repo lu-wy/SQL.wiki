@@ -1,1 +1,15 @@
-@"^\s*EVALUATE\s+(?!.*(?i)(;|--)).*"
+# Sprawdź status konkretnego taska
+$taskName = "NazwaTwojegoTaskaSchedulera"
+$task = Get-ScheduledTask -TaskName $taskName
+
+# Pokaz szczegóły
+"Task: $($task.TaskName)"
+"Status: $($task.State)"
+"Ostatni wynik: $($task.LastTaskResult)"
+"Ostatnie uruchomienie: $($task.LastRunTime)"
+
+# Kod błędu (0 = sukces, inne = błąd)
+$exitCode = $task.LastTaskResult
+if ($exitCode -ne 0) {
+    throw "Task $taskName failed with code: $exitCode"
+}
