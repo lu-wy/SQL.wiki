@@ -1,15 +1,8 @@
-# Sprawdź status konkretnego taska
-$taskName = "NazwaTwojegoTaskaSchedulera"
-$task = Get-ScheduledTask -TaskName $taskName
-
-# Pokaz szczegóły
-"Task: $($task.TaskName)"
-"Status: $($task.State)"
-"Ostatni wynik: $($task.LastTaskResult)"
-"Ostatnie uruchomienie: $($task.LastRunTime)"
-
-# Kod błędu (0 = sukces, inne = błąd)
-$exitCode = $task.LastTaskResult
-if ($exitCode -ne 0) {
-    throw "Task $taskName failed with code: $exitCode"
-}
+AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+{
+    Exception ex = (Exception)e.ExceptionObject;
+    string log = $"[{DateTime.Now:HH:mm:ss}] {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}\n\n";
+    File.AppendAllText("errors.log", log);
+    Console.WriteLine($"Błąd zapisany do errors.log");
+};
+// KONIEC
