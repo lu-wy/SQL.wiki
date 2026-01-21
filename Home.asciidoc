@@ -1,8 +1,47 @@
-AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
-{
-    Exception ex = (Exception)e.ExceptionObject;
-    string log = $"[{DateTime.Now:HH:mm:ss}] {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}\n\n";
-    File.AppendAllText("errors.log", log);
-    Console.WriteLine($"Błąd zapisany do errors.log");
-};
-// KONIEC
+WITH DailyCounts AS (
+    SELECT 
+        abcId,
+        COUNT(*) AS daily_count
+    FROM X
+    GROUP BY abcId, CAST(StartDate AS DATE)
+),
+WeeklyCounts AS (
+    SELECT 
+        abcId,
+        COUNT(*) AS weekly_count
+    FROM X
+    GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(WEEK, StartDate)
+),
+MonthlyCounts AS (
+    SELECT 
+        abcId,
+        COUNT(*) AS monthly_count
+    FROM X
+    GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(MONTH, StartDate)
+)
+SELECT 
+    abcId,
+    -- Średnie wartości
+    AVG(daily_count) AS avgDay,
+    AVG(weekly_count) AS avgWeek,
+    AVG(monthly_count) AS avgMonth,
+    -- Maksymalne wartości
+    MAX(daily_count) AS maxDay,
+    MAX(weekly_count) AS maxWeek,
+    MAX(monthly_count) AS maxMonth,
+    -- Dodatkowe statystyki (opcjonalnie)
+    MIN(daily_count) AS minDay,
+    MIN(weekly_count) AS minWeek,
+    MIN(monthly_count) AS minMonth,
+    COUNT(DISTINCT CAST(StartDate AS DATE)) AS days_with_data,  -- liczba dni z danymi
+    SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM X x2 
+        WHERE x2.abcId = X.abcId 
+        AND CAST(x2.StartDate AS DATE) = CAST(X.StartDate AS DATE)
+    ) THEN 1 ELSE 0 END) / COUNT(DISTINCT CAST(StartDate AS DATE)) AS data_coverage_ratio  -- stosunek dni z danymi
+FROM X
+LEFT JOIN DailyCounts dc ON X.abcId = dc.abcId
+LEFT JOIN WeeklyCounts wc ON X.abcId = wc.abcId
+LEFT JOIN MonthlyCounts mc ON X.abcId = mc.abcId
+GROUP BY abcId
+ORDER BY abcId;
