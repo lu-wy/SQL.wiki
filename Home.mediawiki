@@ -1,85 +1,84 @@
-WITH all_dates AS (
-    -- Generujemy wszystkie dni od pierwszej do ostatniej daty w tabeli
-    SELECT DISTINCT 
+WITH FirstLastDates AS (
+    SELECT 
         abcId,
-        DATEADD(DAY, n.number, DATEADD(DAY, DATEDIFF(DAY, 0, MIN(StartDate) OVER ()), 0)) AS date_day
+        MIN(CAST(StartDate AS DATE)) AS first_day,
+        MAX(CAST(StartDate AS DATE)) AS last_day
     FROM X
-    CROSS JOIN (
-        SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS number
-        FROM master.dbo.spt_values -- Można użyć innej tabeli liczb
-    ) n
-    WHERE DATEADD(DAY, n.number, DATEADD(DAY, DATEDIFF(DAY, 0, MIN(StartDate) OVER ()), 0)) 
-          <= DATEADD(DAY, DATEDIFF(DAY, 0, MAX(StartDate) OVER ()), 0)
-),
-daily_counts AS (
-    -- Zliczamy wpisy dla każdego dnia i każdego abcId
-    SELECT 
-        x.abcId,
-        CAST(x.StartDate AS DATE) AS date_day,
-        COUNT(*) AS daily_count
-    FROM X x
-    GROUP BY x.abcId, CAST(x.StartDate AS DATE)
-),
-filled_daily AS (
-    -- Łączymy wszystkie dni z faktycznymi wpisami (dni bez wpisów będą miały 0)
-    SELECT 
-        ad.abcId,
-        ad.date_day,
-        ISNULL(dc.daily_count, 0) AS daily_count
-    FROM all_dates ad
-    LEFT JOIN daily_counts dc 
-        ON ad.abcId = dc.abcId 
-        AND ad.date_day = dc.date_day
-),
-weekly_stats AS (
-    -- Statystyki tygodniowe (tydzień zaczyna się od niedzieli w SQL Server)
-    SELECT 
-        abcId,
-        DATEADD(WEEK, DATEDIFF(WEEK, 0, date_day), 0) AS week_start,
-        SUM(daily_count) AS weekly_count
-    FROM filled_daily
-    GROUP BY abcId, DATEADD(WEEK, DATEDIFF(WEEK, 0, date_day), 0)
-),
-monthly_stats AS (
-    -- Statystyki miesięczne
-    SELECT 
-        abcId,
-        DATEADD(MONTH, DATEDIFF(MONTH, 0, date_day), 0) AS month_start,
-        SUM(daily_count) AS monthly_count
-    FROM filled_daily
-    GROUP BY abcId, DATEADD(MONTH, DATEDIFF(MONTH, 0, date_day), 0)
-),
-date_ranges AS (
-    -- Zakres dat dla każdego abcId
-    SELECT 
-        abcId,
-        MIN(date_day) AS first_day,
-        MAX(date_day) AS last_day
-    FROM filled_daily
-    WHERE daily_count > 0  -- Tylko dni z wpisami dla zakresu
     GROUP BY abcId
+),
+DateRange AS (
+    SELECT 
+        f.abcId,
+        calendar_date,
+        DATEPART(YEAR, calendar_date) AS year_num,
+        DATEPART(WEEK, calendar_date) AS week_num,
+        DATEPART(MONTH, calendar_date) AS month_num
+    FROM FirstLastDates f
+    CROSS APPLY (
+        SELECT DATEADD(DAY, n.n, f.first_day) AS calendar_date
+        FROM (
+            SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS n
+            FROM master.dbo.spt_values
+        ) n
+        WHERE DATEADD(DAY, n.n, f.first_day) <= f.last_day
+    ) dates
+),
+DailyCounts AS (
+    SELECT 
+        dr.abcId,
+        dr.calendar_date,
+        dr.year_num,
+        dr.week_num,
+        dr.month_num,
+        COUNT(x.abcId) AS daily_count,
+        CASE WHEN COUNT(x.abcId) > 0 THEN 1 ELSE 0 END AS has_record
+    FROM DateRange dr
+    LEFT JOIN X x ON dr.abcId = x.abcId 
+        AND CAST(x.StartDate AS DATE) = dr.calendar_date
+    GROUP BY dr.abcId, dr.calendar_date, dr.year_num, dr.week_num, dr.month_num
+),
+WeeklyAgg AS (
+    SELECT 
+        abcId,
+        year_num,
+        week_num,
+        SUM(daily_count) AS weekly_count,
+        COUNT(*) AS days_in_week,
+        SUM(has_record) AS days_with_records_in_week
+    FROM DailyCounts
+    GROUP BY abcId, year_num, week_num
+),
+MonthlyAgg AS (
+    SELECT 
+        abcId,
+        year_num,
+        month_num,
+        SUM(daily_count) AS monthly_count,
+        COUNT(*) AS days_in_month,
+        SUM(has_record) AS days_with_records_in_month
+    FROM DailyCounts
+    GROUP BY abcId, year_num, month_num
 )
 SELECT 
-    fd.abcId,
-    -- Średnie
-    ROUND(AVG(CAST(fd.daily_count AS DECIMAL(10,2))), 2) AS avgDay,
-    ROUND(AVG(CAST(ws.weekly_count AS DECIMAL(10,2))), 2) AS avgWeek,
-    ROUND(AVG(CAST(ms.monthly_count AS DECIMAL(10,2))), 2) AS avgMonth,
-    -- Maksima
-    MAX(fd.daily_count) AS maxDay,
-    MAX(ws.weekly_count) AS maxWeek,
-    MAX(ms.monthly_count) AS maxMonth,
-    -- Informacje pomocnicze
-    COUNT(DISTINCT fd.date_day) AS total_days_in_range,
-    COUNT(DISTINCT CASE WHEN fd.daily_count > 0 THEN fd.date_day END) AS days_with_entries,
-    dr.first_day,
-    dr.last_day
-FROM filled_daily fd
-INNER JOIN weekly_stats ws 
-    ON fd.abcId = ws.abcId
-INNER JOIN monthly_stats ms 
-    ON fd.abcId = ms.abcId
-INNER JOIN date_ranges dr 
-    ON fd.abcId = dr.abcId
-GROUP BY fd.abcId, dr.first_day, dr.last_day
-ORDER BY fd.abcId;
+    dc.abcId,
+    -- Dni
+    AVG(CAST(dc.daily_count AS DECIMAL(10,2))) AS avgDay,
+    MAX(dc.daily_count) AS maxDay,
+    MIN(dc.daily_count) AS minDay,
+    -- Tygodnie
+    AVG(CAST(wa.weekly_count AS DECIMAL(10,2))) AS avgWeek,
+    MAX(wa.weekly_count) AS maxWeek,
+    MIN(CASE WHEN wa.days_with_records_in_week = 0 THEN 0 ELSE wa.weekly_count END) AS minWeek,
+    -- Miesiące
+    AVG(CAST(ma.monthly_count AS DECIMAL(10,2))) AS avgMonth,
+    MAX(ma.monthly_count) AS maxMonth,
+    MIN(CASE WHEN ma.days_with_records_in_month = 0 THEN 0 ELSE ma.monthly_count END) AS minMonth
+FROM DailyCounts dc
+JOIN WeeklyAgg wa ON dc.abcId = wa.abcId 
+    AND dc.year_num = wa.year_num 
+    AND dc.week_num = wa.week_num
+JOIN MonthlyAgg ma ON dc.abcId = ma.abcId 
+    AND dc.year_num = ma.year_num 
+    AND dc.month_num = ma.month_num
+GROUP BY dc.abcId
+ORDER BY dc.abcId;
