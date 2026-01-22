@@ -1,46 +1,43 @@
-WITH DailyCounts AS (
+WITH AggregatedData AS (
     SELECT 
         abcId,
-        CAST(StartDate AS DATE) AS day_date,
-        COUNT(*) AS daily_count
+        -- Dzienne zliczenie
+        COUNT(*) OVER(
+            PARTITION BY abcId, CAST(StartDate AS DATE)
+        ) AS daily_count,
+        -- Tygodniowe zliczenie  
+        COUNT(*) OVER(
+            PARTITION BY abcId, DATEPART(YEAR, StartDate), DATEPART(WEEK, StartDate)
+        ) AS weekly_count,
+        -- Miesięczne zliczenie
+        COUNT(*) OVER(
+            PARTITION BY abcId, DATEPART(YEAR, StartDate), DATEPART(MONTH, StartDate)
+        ) AS monthly_count,
+        -- Unikalne identyfikatory dni/tygodni/miesięcy
+        CAST(StartDate AS DATE) AS day_id,
+        DATEPART(YEAR, StartDate) * 100 + DATEPART(WEEK, StartDate) AS week_id,
+        DATEPART(YEAR, StartDate) * 100 + DATEPART(MONTH, StartDate) AS month_id
     FROM X
-    GROUP BY abcId, CAST(StartDate AS DATE)
 ),
-WeeklyCounts AS (
-    SELECT 
+DistinctAgg AS (
+    SELECT DISTINCT
         abcId,
-        DATEPART(YEAR, StartDate) AS week_year,
-        DATEPART(WEEK, StartDate) AS week_number,
-        COUNT(*) AS weekly_count
-    FROM X
-    GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(WEEK, StartDate)
-),
-MonthlyCounts AS (
-    SELECT 
-        abcId,
-        DATEPART(YEAR, StartDate) AS month_year,
-        DATEPART(MONTH, StartDate) AS month_number,
-        COUNT(*) AS monthly_count
-    FROM X
-    GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(MONTH, StartDate)
+        daily_count,
+        weekly_count,
+        monthly_count
+    FROM AggregatedData
 )
 SELECT 
-    ids.abcId,
-    -- Średnie wartości
-    AVG(dc.daily_count) AS avgDay,
-    AVG(wc.weekly_count) AS avgWeek,
-    AVG(mc.monthly_count) AS avgMonth,
-    -- Maksymalne wartości
-    MAX(dc.daily_count) AS maxDay,
-    MAX(wc.weekly_count) AS maxWeek,
-    MAX(mc.monthly_count) AS maxMonth,
-    -- Minimalne wartości
-    MIN(dc.daily_count) AS minDay,
-    MIN(wc.weekly_count) AS minWeek,
-    MIN(mc.monthly_count) AS minMonth
-FROM (SELECT DISTINCT abcId FROM X) ids
-LEFT JOIN DailyCounts dc ON ids.abcId = dc.abcId
-LEFT JOIN WeeklyCounts wc ON ids.abcId = wc.abcId
-LEFT JOIN MonthlyCounts mc ON ids.abcId = mc.abcId
-GROUP BY ids.abcId
-ORDER BY ids.abcId;
+    abcId,
+    AVG(CAST(daily_count AS DECIMAL(10,2))) AS avgDay,
+    AVG(CAST(weekly_count AS DECIMAL(10,2))) AS avgWeek,
+    AVG(CAST(monthly_count AS DECIMAL(10,2))) AS avgMonth,
+    MAX(daily_count) AS maxDay,
+    MAX(weekly_count) AS maxWeek,
+    MAX(monthly_count) AS maxMonth,
+    MIN(daily_count) AS minDay,
+    MIN(weekly_count) AS minWeek,
+    MIN(monthly_count) AS minMonth
+FROM DistinctAgg
+GROUP BY abcId
+ORDER BY abcId;
