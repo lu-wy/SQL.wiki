@@ -1,6 +1,7 @@
 WITH DailyCounts AS (
     SELECT 
         abcId,
+        CAST(StartDate AS DATE) AS day_date,
         COUNT(*) AS daily_count
     FROM X
     GROUP BY abcId, CAST(StartDate AS DATE)
@@ -8,6 +9,8 @@ WITH DailyCounts AS (
 WeeklyCounts AS (
     SELECT 
         abcId,
+        DATEPART(YEAR, StartDate) AS week_year,
+        DATEPART(WEEK, StartDate) AS week_number,
         COUNT(*) AS weekly_count
     FROM X
     GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(WEEK, StartDate)
@@ -15,33 +18,29 @@ WeeklyCounts AS (
 MonthlyCounts AS (
     SELECT 
         abcId,
+        DATEPART(YEAR, StartDate) AS month_year,
+        DATEPART(MONTH, StartDate) AS month_number,
         COUNT(*) AS monthly_count
     FROM X
     GROUP BY abcId, DATEPART(YEAR, StartDate), DATEPART(MONTH, StartDate)
 )
 SELECT 
-    abcId,
+    ids.abcId,
     -- Średnie wartości
-    AVG(daily_count) AS avgDay,
-    AVG(weekly_count) AS avgWeek,
-    AVG(monthly_count) AS avgMonth,
+    AVG(dc.daily_count) AS avgDay,
+    AVG(wc.weekly_count) AS avgWeek,
+    AVG(mc.monthly_count) AS avgMonth,
     -- Maksymalne wartości
-    MAX(daily_count) AS maxDay,
-    MAX(weekly_count) AS maxWeek,
-    MAX(monthly_count) AS maxMonth,
-    -- Dodatkowe statystyki (opcjonalnie)
-    MIN(daily_count) AS minDay,
-    MIN(weekly_count) AS minWeek,
-    MIN(monthly_count) AS minMonth,
-    COUNT(DISTINCT CAST(StartDate AS DATE)) AS days_with_data,  -- liczba dni z danymi
-    SUM(CASE WHEN EXISTS (
-        SELECT 1 FROM X x2 
-        WHERE x2.abcId = X.abcId 
-        AND CAST(x2.StartDate AS DATE) = CAST(X.StartDate AS DATE)
-    ) THEN 1 ELSE 0 END) / COUNT(DISTINCT CAST(StartDate AS DATE)) AS data_coverage_ratio  -- stosunek dni z danymi
-FROM X
-LEFT JOIN DailyCounts dc ON X.abcId = dc.abcId
-LEFT JOIN WeeklyCounts wc ON X.abcId = wc.abcId
-LEFT JOIN MonthlyCounts mc ON X.abcId = mc.abcId
-GROUP BY abcId
-ORDER BY abcId;
+    MAX(dc.daily_count) AS maxDay,
+    MAX(wc.weekly_count) AS maxWeek,
+    MAX(mc.monthly_count) AS maxMonth,
+    -- Minimalne wartości
+    MIN(dc.daily_count) AS minDay,
+    MIN(wc.weekly_count) AS minWeek,
+    MIN(mc.monthly_count) AS minMonth
+FROM (SELECT DISTINCT abcId FROM X) ids
+LEFT JOIN DailyCounts dc ON ids.abcId = dc.abcId
+LEFT JOIN WeeklyCounts wc ON ids.abcId = wc.abcId
+LEFT JOIN MonthlyCounts mc ON ids.abcId = mc.abcId
+GROUP BY ids.abcId
+ORDER BY ids.abcId;
