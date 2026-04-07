@@ -1,23 +1,26 @@
 WITH numbers AS (
-    SELECT TOP (SELECT MAX(level) FROM twoja_tabela) 
+    SELECT TOP (SELECT MAX(level) FROM twoja_tabela WHERE CAST(insertDateTime AS DATE) = CAST(GETDATE() AS DATE))
            ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
     FROM sys.objects a
     CROSS JOIN sys.objects b
 ),
 project_ranges AS (
     SELECT 
-        project_key,
+        projectkey,
         MIN(level) AS min_lvl,
         MAX(level) AS max_lvl
     FROM twoja_tabela
-    GROUP BY project_key
+    WHERE CAST(insertDateTime AS DATE) = CAST(GETDATE() AS DATE)
+    GROUP BY projectkey
 )
 SELECT 
-    pr.project_key,
+    pr.projectkey,
     STRING_AGG(CAST(n.n AS VARCHAR), ', ') WITHIN GROUP (ORDER BY n.n) AS missing_levels
 FROM project_ranges pr
 JOIN numbers n ON n.n BETWEEN pr.min_lvl AND pr.max_lvl
 LEFT JOIN twoja_tabela t 
-    ON t.project_key = pr.project_key AND t.level = n.n
+    ON t.projectkey = pr.projectkey 
+    AND t.level = n.n
+    AND CAST(t.insertDateTime AS DATE) = CAST(GETDATE() AS DATE)
 WHERE t.level IS NULL
-GROUP BY pr.project_key;
+GROUP BY pr.projectkey;
