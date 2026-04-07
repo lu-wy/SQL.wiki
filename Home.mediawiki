@@ -1,22 +1,36 @@
-WITH RECURSIVE numbers AS (
-    SELECT 1 AS n
-    UNION ALL
-    SELECT n + 1 FROM numbers WHERE n < (SELECT MAX(level) FROM twoja_tabela)
-),
-project_ranges AS (
+WITH project_levels AS (
     SELECT 
         project_key,
-        MIN(level) AS min_lvl,
-        MAX(level) AS max_lvl
+        level,
+        MIN(level) OVER (PARTITION BY project_key) AS min_level,
+        MAX(level) OVER (PARTITION BY project_key) AS max_level
     FROM twoja_tabela
-    GROUP BY project_key
+    WHERE level IS NOT NULL   -- jeśli mogą być nulle
+),
+expected_levels AS (
+    SELECT DISTINCT
+        project_key,
+        min_level,
+        max_level,
+        GENERATE_SERIES(min_level, max_level) AS expected_level   -- PostgreSQL
+        -- w SQL Server: 
+        -- ... JOIN (SELECT TOP (max_level-min_level+1) ROW_NUMBER() OVER(...) ...)
+        -- w MySQL/MariaDB: użyj rekurencyjnego CTE
+    FROM project_levels
+),
+missing_levels AS (
+    SELECT 
+        e.project_key,
+        e.expected_level AS missing_level
+    FROM expected_levels e
+    LEFT JOIN twoja_tabela t 
+        ON t.project_key = e.project_key 
+        AND t.level = e.expected_level
+    WHERE t.level IS NULL
 )
 SELECT 
-    pr.project_key,
-    GROUP_CONCAT(n.n ORDER BY n.n SEPARATOR ', ') AS missing_levels
-FROM project_ranges pr
-JOIN numbers n ON n.n BETWEEN pr.min_lvl AND pr.max_lvl
-LEFT JOIN twoja_tabela t 
-    ON t.project_key = pr.project_key AND t.level = n.n
-WHERE t.level IS NULL
-GROUP BY pr.project_key;
+    project_key,
+    STRING_AGG(missing_level::text, ', ' ORDER BY missing_level) AS missing_levels
+FROM missing_levels
+GROUP BY project_key
+HAVING COUNT(*) > 0;
