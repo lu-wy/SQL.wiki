@@ -1,7 +1,22 @@
+WITH RECURSIVE numbers AS (
+    SELECT 1 AS n
+    UNION ALL
+    SELECT n + 1 FROM numbers WHERE n < (SELECT MAX(level) FROM twoja_tabela)
+),
+project_ranges AS (
+    SELECT 
+        project_key,
+        MIN(level) AS min_lvl,
+        MAX(level) AS max_lvl
+    FROM twoja_tabela
+    GROUP BY project_key
+)
 SELECT 
-    abcId,
-    DATEDIFF(DAY, MIN(StartDate), MAX(StartDate)) + 1 - COUNT(DISTINCT CAST(StartDate AS DATE)) AS dni_bez_wpisow,
-    DATEDIFF(DAY, MIN(StartDate), MAX(StartDate)) + 1 AS wszystkie_dni_w_zakresie,
-    COUNT(DISTINCT CAST(StartDate AS DATE)) AS dni_z_wpisami
-FROM X
-GROUP BY abcId;
+    pr.project_key,
+    GROUP_CONCAT(n.n ORDER BY n.n SEPARATOR ', ') AS missing_levels
+FROM project_ranges pr
+JOIN numbers n ON n.n BETWEEN pr.min_lvl AND pr.max_lvl
+LEFT JOIN twoja_tabela t 
+    ON t.project_key = pr.project_key AND t.level = n.n
+WHERE t.level IS NULL
+GROUP BY pr.project_key;
