@@ -1,5 +1,5 @@
 WITH numbers AS (
-    SELECT TOP (SELECT MAX(level) FROM twoja_tabela WHERE CAST(insertDateTime AS DATE) = CAST(GETDATE() AS DATE))
+    SELECT TOP (ISNULL((SELECT MAX(level) FROM twoja_tabela WHERE insertDateTime >= CAST(GETDATE() AS DATE) AND insertDateTime < CAST(GETDATE() + 1 AS DATE)), 0))
            ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
     FROM sys.objects a
     CROSS JOIN sys.objects b
@@ -10,7 +10,8 @@ project_ranges AS (
         MIN(level) AS min_lvl,
         MAX(level) AS max_lvl
     FROM twoja_tabela
-    WHERE CAST(insertDateTime AS DATE) = CAST(GETDATE() AS DATE)
+    WHERE insertDateTime >= CAST(GETDATE() AS DATE) 
+      AND insertDateTime < CAST(GETDATE() + 1 AS DATE)
     GROUP BY projectkey
 )
 SELECT 
@@ -21,6 +22,7 @@ JOIN numbers n ON n.n BETWEEN pr.min_lvl AND pr.max_lvl
 LEFT JOIN twoja_tabela t 
     ON t.projectkey = pr.projectkey 
     AND t.level = n.n
-    AND CAST(t.insertDateTime AS DATE) = CAST(GETDATE() AS DATE)
+    AND t.insertDateTime >= CAST(GETDATE() AS DATE) 
+    AND t.insertDateTime < CAST(GETDATE() + 1 AS DATE)
 WHERE t.level IS NULL
 GROUP BY pr.projectkey;
