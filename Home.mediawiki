@@ -1,5 +1,15 @@
+DECLARE @maxLevel INT;
+
+SELECT @maxLevel = MAX(level) 
+FROM twoja_tabela 
+WHERE insertDateTime >= CAST(GETDATE() AS DATE) 
+  AND insertDateTime < CAST(GETDATE() + 1 AS DATE);
+
+IF @maxLevel IS NULL OR @maxLevel = 0
+    SET @maxLevel = 1;  -- minimalna wartość, żeby TOP działał
+
 WITH numbers AS (
-    SELECT TOP (ISNULL((SELECT MAX(level) FROM twoja_tabela WHERE insertDateTime >= CAST(GETDATE() AS DATE) AND insertDateTime < CAST(GETDATE() + 1 AS DATE)), 0))
+    SELECT TOP (@maxLevel)
            ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
     FROM sys.objects a
     CROSS JOIN sys.objects b
