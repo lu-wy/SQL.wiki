@@ -1,38 +1,30 @@
-DECLARE @maxLevel INT;
+-- Utwórz tabelę tymczasową o tej samej strukturze co wynik procedury
+CREATE TABLE #TabeleDoSprawdzenia (
+    TestID INT,  -- lub odpowiedni typ
+    RegressionTable NVARCHAR(255),
+    CurrentTable NVARCHAR(255)
+);
 
-SELECT @maxLevel = MAX(level) 
-FROM twoja_tabela 
-WHERE insertDateTime >= CAST(GETDATE() AS DATE) 
-  AND insertDateTime < CAST(GETDATE() + 1 AS DATE);
+-- Wykonaj procedurę i wstaw wynik do tabeli tymczasowej
+INSERT INTO #TabeleDoSprawdzenia
+EXEC TwojaProcedura @parametr1, @parametr2;  -- podaj parametry jeśli są
 
-IF @maxLevel IS NULL OR @maxLevel = 0
-    SET @maxLevel = 1;  -- minimalna wartość, żeby TOP działał
-
-WITH numbers AS (
-    SELECT TOP (@maxLevel)
-           ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
-    FROM sys.objects a
-    CROSS JOIN sys.objects b
-),
-project_ranges AS (
-    SELECT 
-        projectkey,
-        MIN(level) AS min_lvl,
-        MAX(level) AS max_lvl
-    FROM twoja_tabela
-    WHERE insertDateTime >= CAST(GETDATE() AS DATE) 
-      AND insertDateTime < CAST(GETDATE() + 1 AS DATE)
-    GROUP BY projectkey
-)
+-- Sprawdź czy tabele istnieją
 SELECT 
-    pr.projectkey,
-    STRING_AGG(CAST(n.n AS VARCHAR), ', ') WITHIN GROUP (ORDER BY n.n) AS missing_levels
-FROM project_ranges pr
-JOIN numbers n ON n.n BETWEEN pr.min_lvl AND pr.max_lvl
-LEFT JOIN twoja_tabela t 
-    ON t.projectkey = pr.projectkey 
-    AND t.level = n.n
-    AND t.insertDateTime >= CAST(GETDATE() AS DATE) 
-    AND t.insertDateTime < CAST(GETDATE() + 1 AS DATE)
-WHERE t.level IS NULL
-GROUP BY pr.projectkey;
+    t.TestID,
+    t.RegressionTable,
+    t.CurrentTable,
+    CASE WHEN EXISTS (
+        SELECT 1 FROM sys.tables 
+        WHERE name = t.RegressionTable 
+        AND SCHEMA_NAME(schema_id) LIKE 'Reg_%'
+    ) THEN 'ISTNIEJE' ELSE 'NIE ISTNIEJE' END AS RegressionExists,
+    CASE WHEN EXISTS (
+        SELECT 1 FROM sys.tables 
+        WHERE name = t.CurrentTable 
+        AND SCHEMA_NAME(schema_id) LIKE 'Curr_%'
+    ) THEN 'ISTNIEJE' ELSE 'NIE ISTNIEJE' END AS CurrentExists
+FROM #TabeleDoSprawdzenia t;
+
+-- Posprzątaj
+DROP TABLE #TabeleDoSprawdzenia;
