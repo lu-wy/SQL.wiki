@@ -1,30 +1,35 @@
--- Utwórz tabelę tymczasową o tej samej strukturze co wynik procedury
-CREATE TABLE #TabeleDoSprawdzenia (
-    TestID INT,  -- lub odpowiedni typ
-    RegressionTable NVARCHAR(255),
-    CurrentTable NVARCHAR(255)
-);
+# Wynik procedury masz w zmiennej $wyniki
+# Zakładam kolumny: TestID, RegressionTable, CurrentTable
 
--- Wykonaj procedurę i wstaw wynik do tabeli tymczasowej
-INSERT INTO #TabeleDoSprawdzenia
-EXEC TwojaProcedura @parametr1, @parametr2;  -- podaj parametry jeśli są
-
--- Sprawdź czy tabele istnieją
-SELECT 
-    t.TestID,
-    t.RegressionTable,
-    t.CurrentTable,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM sys.tables 
-        WHERE name = t.RegressionTable 
-        AND SCHEMA_NAME(schema_id) LIKE 'Reg_%'
-    ) THEN 'ISTNIEJE' ELSE 'NIE ISTNIEJE' END AS RegressionExists,
-    CASE WHEN EXISTS (
-        SELECT 1 FROM sys.tables 
-        WHERE name = t.CurrentTable 
-        AND SCHEMA_NAME(schema_id) LIKE 'Curr_%'
-    ) THEN 'ISTNIEJE' ELSE 'NIE ISTNIEJE' END AS CurrentExists
-FROM #TabeleDoSprawdzenia t;
-
--- Posprzątaj
-DROP TABLE #TabeleDoSprawdzenia;
+$wyniki | ForEach-Object {
+    $testId = $_.TestID
+    $regTable = $_.RegressionTable
+    $currTable = $_.CurrentTable
+    
+    # Sprawdź czy tabela Reg_ istnieje
+    $regExists = Invoke-Sqlcmd -ServerInstance "TwojSerwer" -Database "TwojaBaza" -Query @"
+        IF EXISTS (SELECT 1 FROM sys.tables t 
+                   INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
+                   WHERE t.name = '$regTable' AND s.name LIKE 'Reg_%')
+        SELECT 1 AS Exists
+        ELSE SELECT 0 AS Exists
+"@
+    
+    # Sprawdź czy tabela Curr_ istnieje
+    $currExists = Invoke-Sqlcmd -ServerInstance "TwojSerwer" -Database "TwojaBaza" -Query @"
+        IF EXISTS (SELECT 1 FROM sys.tables t 
+                   INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
+                   WHERE t.name = '$currTable' AND s.name LIKE 'Curr_%')
+        SELECT 1 AS Exists
+        ELSE SELECT 0 AS Exists
+"@
+    
+    # Wyświetl lub zapisz wynik
+    [PSCustomObject]@{
+        TestID = $testId
+        RegressionTable = $regTable
+        RegressionExists = [bool]$regExists.Exists
+        CurrentTable = $currTable
+        CurrentExists = [bool]$currExists.Exists
+    }
+}
