@@ -1,24 +1,19 @@
-SELECT 
-    ISNULL(yesterday.badgeid, today.badgeid) AS badgeid,
-    ISNULL(yesterday.minmonth, 0) AS yesterday_minmonth,
-    ISNULL(today.minmonth, 0) AS today_minmonth,
-    CASE 
-        WHEN today.minmonth IS NULL AND yesterday.minmonth > 0 THEN 'MISSING_TODAY'
-        WHEN yesterday.minmonth IS NULL AND today.minmonth > 0 THEN 'NEW_TODAY'
-        WHEN today.minmonth < yesterday.minmonth THEN 'DECREASE'
-        ELSE 'NO_DECREASE'
-    END AS status
-FROM 
-    (SELECT badgeid, minmonth
-     FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
-       AND minmonth > 0) today
-FULL OUTER JOIN 
-    (SELECT badgeid, minmonth
-     FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
-       AND minmonth > 0) yesterday
-ON today.badgeid = yesterday.badgeid
-WHERE today.minmonth < yesterday.minmonth  -- Tylko spadki
-   OR (today.minmonth IS NULL AND yesterday.minmonth > 0)  -- Zaginął dziś
-   OR (yesterday.minmonth IS NULL AND today.minmonth > 0);  -- Nowy dziś
+-- NOWE badgeid (dziś jest, wczoraj nie było)
+SELECT 'NEW' AS change_type, badgeid
+FROM Badges_DailyDataGrowth
+WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
+AND badgeid NOT IN (
+    SELECT badgeid FROM Badges_DailyDataGrowth
+    WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
+)
+
+UNION ALL
+
+-- ZAGINIONE badgeid (wczoraj było, dziś nie ma)
+SELECT 'MISSING' AS change_type, badgeid
+FROM Badges_DailyDataGrowth
+WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
+AND badgeid NOT IN (
+    SELECT badgeid FROM Badges_DailyDataGrowth
+    WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
+);
