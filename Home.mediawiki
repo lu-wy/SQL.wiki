@@ -1,23 +1,21 @@
 SELECT 
     ISNULL(yesterday.badgeid, today.badgeid) AS badgeid,
-    ISNULL(yesterday.row_count, 0) AS yesterday_count,
-    ISNULL(today.row_count, 0) AS today_count,
-    ISNULL(today.row_count, 0) - ISNULL(yesterday.row_count, 0) AS difference,
+    ISNULL(yesterday.rowscount, 0) AS yesterday_count,
+    ISNULL(today.rowscount, 0) AS today_count,
+    ISNULL(today.rowscount, 0) - ISNULL(yesterday.rowscount, 0) AS difference,
     CASE 
-        WHEN ISNULL(today.row_count, 0) < ISNULL(yesterday.row_count, 0) THEN 'SPADEK'
-        WHEN ISNULL(today.row_count, 0) = ISNULL(yesterday.row_count, 0) THEN 'BEZ ZMIAN'
+        WHEN ISNULL(today.rowscount, 0) < ISNULL(yesterday.rowscount, 0) THEN 'SPADEK'
+        WHEN ISNULL(today.rowscount, 0) = ISNULL(yesterday.rowscount, 0) THEN 'BEZ ZMIAN'
         ELSE 'WZROST'
     END AS status
 FROM 
-    (SELECT badgeid, COUNT(*) AS row_count
+    (SELECT badgeid, rowscount
      FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
-     GROUP BY badgeid) today
+     WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)) today
 FULL OUTER JOIN 
-    (SELECT badgeid, COUNT(*) AS row_count
+    (SELECT badgeid, rowscount
      FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
-     GROUP BY badgeid) yesterday
+     WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)) yesterday
 ON today.badgeid = yesterday.badgeid
-WHERE ISNULL(today.row_count, 0) < ISNULL(yesterday.row_count, 0)  -- Tylko spadki
+WHERE ISNULL(today.rowscount, 0) < ISNULL(yesterday.rowscount, 0)
 ORDER BY difference ASC;
