@@ -1,35 +1,9 @@
-# Wynik procedury masz w zmiennej $wyniki
-# Zakładam kolumny: TestID, RegressionTable, CurrentTable
-
-$wyniki | ForEach-Object {
-    $testId = $_.TestID
-    $regTable = $_.RegressionTable
-    $currTable = $_.CurrentTable
-    
-    # Sprawdź czy tabela Reg_ istnieje
-    $regExists = Invoke-Sqlcmd -ServerInstance "TwojSerwer" -Database "TwojaBaza" -Query @"
-        IF EXISTS (SELECT 1 FROM sys.tables t 
-                   INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
-                   WHERE t.name = '$regTable' AND s.name LIKE 'Reg_%')
-        SELECT 1 AS Exists
-        ELSE SELECT 0 AS Exists
-"@
-    
-    # Sprawdź czy tabela Curr_ istnieje
-    $currExists = Invoke-Sqlcmd -ServerInstance "TwojSerwer" -Database "TwojaBaza" -Query @"
-        IF EXISTS (SELECT 1 FROM sys.tables t 
-                   INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
-                   WHERE t.name = '$currTable' AND s.name LIKE 'Curr_%')
-        SELECT 1 AS Exists
-        ELSE SELECT 0 AS Exists
-"@
-    
-    # Wyświetl lub zapisz wynik
-    [PSCustomObject]@{
-        TestID = $testId
-        RegressionTable = $regTable
-        RegressionExists = [bool]$regExists.Exists
-        CurrentTable = $currTable
-        CurrentExists = [bool]$currExists.Exists
-    }
-}
+SELECT 
+    CASE 
+        WHEN COUNT(CASE WHEN CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE) THEN 1 END) >= 
+             COUNT(CASE WHEN CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE) THEN 1 END)
+        THEN 1  -- OK, nie ma spadku
+        ELSE 0  -- ALERT, jest spadek
+    END AS is_growth_ok
+FROM Badges_DailyDataGrowth
+WHERE CAST(insertdatetime AS DATE) IN (CAST(GETDATE() AS DATE), CAST(DATEADD(DAY, -1, GETDATE()) AS DATE));
