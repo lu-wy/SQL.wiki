@@ -1,21 +1,19 @@
-SELECT 
-    ISNULL(yesterday.badgeid, today.badgeid) AS badgeid,
-    ISNULL(yesterday.rowscount, 0) AS yesterday_count,
-    ISNULL(today.rowscount, 0) AS today_count,
-    ISNULL(today.rowscount, 0) - ISNULL(yesterday.rowscount, 0) AS difference,
-    CASE 
-        WHEN ISNULL(today.rowscount, 0) < ISNULL(yesterday.rowscount, 0) THEN 'SPADEK'
-        WHEN ISNULL(today.rowscount, 0) = ISNULL(yesterday.rowscount, 0) THEN 'BEZ ZMIAN'
-        ELSE 'WZROST'
-    END AS status
-FROM 
-    (SELECT badgeid, rowscount
-     FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)) today
-FULL OUTER JOIN 
-    (SELECT badgeid, rowscount
-     FROM Badges_DailyDataGrowth
-     WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)) yesterday
-ON today.badgeid = yesterday.badgeid
-WHERE ISNULL(today.rowscount, 0) < ISNULL(yesterday.rowscount, 0)
-ORDER BY difference ASC;
+-- NOWE badgeid (dziś jest, wczoraj nie było)
+SELECT 'NEW' AS change_type, badgeid
+FROM Badges_DailyDataGrowth
+WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
+AND badgeid NOT IN (
+    SELECT badgeid FROM Badges_DailyDataGrowth
+    WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
+)
+
+UNION ALL
+
+-- ZAGINIONE badgeid (wczoraj było, dziś nie ma)
+SELECT 'MISSING' AS change_type, badgeid
+FROM Badges_DailyDataGrowth
+WHERE CAST(insertdatetime AS DATE) = CAST(DATEADD(DAY, -1, GETDATE()) AS DATE)
+AND badgeid NOT IN (
+    SELECT badgeid FROM Badges_DailyDataGrowth
+    WHERE CAST(insertdatetime AS DATE) = CAST(GETDATE() AS DATE)
+);
