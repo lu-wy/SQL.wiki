@@ -9,7 +9,10 @@ WITH FirstLastDates AS (
 DateRange AS (
     SELECT 
         f.abcId,
-        calendar_date
+        calendar_date,
+        DATEPART(YEAR, calendar_date) AS year_num,
+        DATEPART(WEEK, calendar_date) AS week_num,
+        DATEPART(MONTH, calendar_date) AS month_num
     FROM FirstLastDates f
     CROSS APPLY (
         SELECT DATEADD(DAY, n.n, f.first_day) AS calendar_date
@@ -20,87 +23,111 @@ DateRange AS (
         WHERE DATEADD(DAY, n.n, f.first_day) <= f.last_day
     ) dates
 ),
-Daily AS (
+DailyCounts AS (
     SELECT 
         dr.abcId,
         dr.calendar_date,
+        dr.year_num,
+        dr.week_num,
+        dr.month_num,
         COUNT(x.abcId) AS daily_count,
-        SUM(CAST(x.IsDeleted AS INT)) AS deleted_daily,
-        SUM(CAST(x.IsExpired AS INT)) AS expired_daily
+        CASE WHEN COUNT(x.abcId) > 0 THEN 1 ELSE 0 END AS has_record,
+        -- DODANE: dla IsDeleted i IsExpired - wartości dzienne
+        SUM(CAST(x.IsDeleted AS INT)) AS deleted_daily_sum,
+        SUM(CAST(x.IsExpired AS INT)) AS expired_daily_sum
     FROM DateRange dr
     LEFT JOIN X x ON dr.abcId = x.abcId 
         AND CAST(x.StartDate AS DATE) = dr.calendar_date
-    GROUP BY dr.abcId, dr.calendar_date
+    GROUP BY dr.abcId, dr.calendar_date, dr.year_num, dr.week_num, dr.month_num
 ),
-Weekly AS (
+WeeklyAgg AS (
     SELECT 
         abcId,
-        DATEPART(YEAR, calendar_date) AS yr,
-        DATEPART(WEEK, calendar_date) AS wk,
+        year_num,
+        week_num,
         SUM(daily_count) AS weekly_count,
-        SUM(deleted_daily) AS deleted_weekly,
-        SUM(expired_daily) AS expired_weekly
-    FROM Daily
-    GROUP BY abcId, DATEPART(YEAR, calendar_date), DATEPART(WEEK, calendar_date)
+        COUNT(*) AS days_in_week,
+        SUM(has_record) AS days_with_records_in_week,
+        -- DODANE: suma po tygodniu
+        SUM(deleted_daily_sum) AS deleted_weekly_sum,
+        SUM(expired_daily_sum) AS expired_weekly_sum
+    FROM DailyCounts
+    GROUP BY abcId, year_num, week_num
 ),
-Monthly AS (
+MonthlyAgg AS (
     SELECT 
         abcId,
-        DATEPART(YEAR, calendar_date) AS yr,
-        DATEPART(MONTH, calendar_date) AS mo,
+        year_num,
+        month_num,
         SUM(daily_count) AS monthly_count,
-        SUM(deleted_daily) AS deleted_monthly,
-        SUM(expired_daily) AS expired_monthly
-    FROM Daily
-    GROUP BY abcId, DATEPART(YEAR, calendar_date), DATEPART(MONTH, calendar_date)
+        COUNT(*) AS days_in_month,
+        SUM(has_record) AS days_with_records_in_month,
+        -- DODANE: suma po miesiącu
+        SUM(deleted_daily_sum) AS deleted_monthly_sum,
+        SUM(expired_daily_sum) AS expired_monthly_sum
+    FROM DailyCounts
+    GROUP BY abcId, year_num, month_num
 )
 SELECT 
-    d.abcId,
+    dc.abcId,
     
-    -- DNI
-    AVG(CAST(d.daily_count AS DECIMAL(10,2))) AS avgDay,
-    MAX(d.daily_count) AS maxDay,
-    MIN(d.daily_count) AS minDay,
+    -- Dni - liczba wpisów (istniejące)
+    AVG(CAST(dc.daily_count AS DECIMAL(10,2))) AS avgDay,
+    MAX(dc.daily_count) AS maxDay,
+    MIN(dc.daily_count) AS minDay,
     
-    AVG(CAST(d.deleted_daily AS DECIMAL(10,2))) AS avgDeleted_Day,
-    MAX(d.deleted_daily) AS maxDeleted_Day,
-    MIN(d.deleted_daily) AS minDeleted_Day,
+    -- Dni - IsDeleted (DODANE)
+    AVG(CAST(dc.deleted_daily_sum AS DECIMAL(10,2))) AS avgDeleted_Day,
+    MAX(dc.deleted_daily_sum) AS maxDeleted_Day,
+    MIN(dc.deleted_daily_sum) AS minDeleted_Day,
     
-    AVG(CAST(d.expired_daily AS DECIMAL(10,2))) AS avgExpired_Day,
-    MAX(d.expired_daily) AS maxExpired_Day,
-    MIN(d.expired_daily) AS minExpired_Day,
+    -- Dni - IsExpired (DODANE)
+    AVG(CAST(dc.expired_daily_sum AS DECIMAL(10,2))) AS avgExpired_Day,
+    MAX(dc.expired_daily_sum) AS maxExpired_Day,
+    MIN(dc.expired_daily_sum) AS minExpired_Day,
     
-    -- TYGODNIE
-    (SELECT AVG(CAST(weekly_count AS DECIMAL(10,2))) FROM Weekly w WHERE w.abcId = d.abcId) AS avgWeek,
-    (SELECT MAX(weekly_count) FROM Weekly w WHERE w.abcId = d.abcId) AS maxWeek,
-    (SELECT MIN(weekly_count) FROM Weekly w WHERE w.abcId = d.abcId) AS minWeek,
+    -- Tygodnie - liczba wpisów (istniejące, ale przerobione na sumy tygodniowe)
+    AVG(CAST(wa.weekly_count AS DECIMAL(10,2))) AS avgWeek,
+    MAX(wa.weekly_count) AS maxWeek,
+    MIN(CASE WHEN wa.days_with_records_in_week = 0 THEN 0 ELSE wa.weekly_count END) AS minWeek,
     
-    (SELECT AVG(CAST(deleted_weekly AS DECIMAL(10,2))) FROM Weekly w WHERE w.abcId = d.abcId) AS avgDeleted_Week,
-    (SELECT MAX(deleted_weekly) FROM Weekly w WHERE w.abcId = d.abcId) AS maxDeleted_Week,
-    (SELECT MIN(deleted_weekly) FROM Weekly w WHERE w.abcId = d.abcId) AS minDeleted_Week,
+    -- Tygodnie - IsDeleted (DODANE: z sum tygodniowych robimy AVG/MAX/MIN)
+    AVG(CAST(wa.deleted_weekly_sum AS DECIMAL(10,2))) AS avgDeleted_Week,
+    MAX(wa.deleted_weekly_sum) AS maxDeleted_Week,
+    MIN(wa.deleted_weekly_sum) AS minDeleted_Week,
     
-    (SELECT AVG(CAST(expired_weekly AS DECIMAL(10,2))) FROM Weekly w WHERE w.abcId = d.abcId) AS avgExpired_Week,
-    (SELECT MAX(expired_weekly) FROM Weekly w WHERE w.abcId = d.abcId) AS maxExpired_Week,
-    (SELECT MIN(expired_weekly) FROM Weekly w WHERE w.abcId = d.abcId) AS minExpired_Week,
+    -- Tygodnie - IsExpired (DODANE)
+    AVG(CAST(wa.expired_weekly_sum AS DECIMAL(10,2))) AS avgExpired_Week,
+    MAX(wa.expired_weekly_sum) AS maxExpired_Week,
+    MIN(wa.expired_weekly_sum) AS minExpired_Week,
     
-    -- MIESIĄCE
-    (SELECT AVG(CAST(monthly_count AS DECIMAL(10,2))) FROM Monthly m WHERE m.abcId = d.abcId) AS avgMonth,
-    (SELECT MAX(monthly_count) FROM Monthly m WHERE m.abcId = d.abcId) AS maxMonth,
-    (SELECT MIN(monthly_count) FROM Monthly m WHERE m.abcId = d.abcId) AS minMonth,
+    -- Miesiące - liczba wpisów (istniejące)
+    AVG(CAST(ma.monthly_count AS DECIMAL(10,2))) AS avgMonth,
+    MAX(ma.monthly_count) AS maxMonth,
+    MIN(CASE WHEN ma.days_with_records_in_month = 0 THEN 0 ELSE ma.monthly_count END) AS minMonth,
     
-    (SELECT AVG(CAST(deleted_monthly AS DECIMAL(10,2))) FROM Monthly m WHERE m.abcId = d.abcId) AS avgDeleted_Month,
-    (SELECT MAX(deleted_monthly) FROM Monthly m WHERE m.abcId = d.abcId) AS maxDeleted_Month,
-    (SELECT MIN(deleted_monthly) FROM Monthly m WHERE m.abcId = d.abcId) AS minDeleted_Month,
+    -- Miesiące - IsDeleted (DODANE)
+    AVG(CAST(ma.deleted_monthly_sum AS DECIMAL(10,2))) AS avgDeleted_Month,
+    MAX(ma.deleted_monthly_sum) AS maxDeleted_Month,
+    MIN(ma.deleted_monthly_sum) AS minDeleted_Month,
     
-    (SELECT AVG(CAST(expired_monthly AS DECIMAL(10,2))) FROM Monthly m WHERE m.abcId = d.abcId) AS avgExpired_Month,
-    (SELECT MAX(expired_monthly) FROM Monthly m WHERE m.abcId = d.abcId) AS maxExpired_Month,
-    (SELECT MIN(expired_monthly) FROM Monthly m WHERE m.abcId = d.abcId) AS minExpired_Month,
+    -- Miesiące - IsExpired (DODANE)
+    AVG(CAST(ma.expired_monthly_sum AS DECIMAL(10,2))) AS avgExpired_Month,
+    MAX(ma.expired_monthly_sum) AS maxExpired_Month,
+    MIN(ma.expired_monthly_sum) AS minExpired_Month,
     
-    -- DODATKOWE
-    COUNT(*) AS wszystkie_dni,
-    SUM(CASE WHEN d.daily_count > 0 THEN 1 ELSE 0 END) AS dni_z_wpisami,
-    SUM(d.daily_count) AS rowsCount
-    
-FROM Daily d
-GROUP BY d.abcId
-ORDER BY d.abcId;
+    -- Dodatkowe (istniejące)
+    SUM(dc.has_record) AS dni_z_wpisami,
+    COUNT(*) - SUM(dc.has_record) AS dni_bez_wpisow,
+    COUNT(*) AS wszystkie_dni_w_zakresie,
+    CAST(SUM(dc.has_record) AS DECIMAL(10,2)) / COUNT(*) * 100 AS procent_dni_z_wpisami
+
+FROM DailyCounts dc
+JOIN WeeklyAgg wa ON dc.abcId = wa.abcId 
+    AND dc.year_num = wa.year_num 
+    AND dc.week_num = wa.week_num
+JOIN MonthlyAgg ma ON dc.abcId = ma.abcId 
+    AND dc.year_num = ma.year_num 
+    AND dc.month_num = ma.month_num
+GROUP BY dc.abcId
+ORDER BY dc.abcId;
