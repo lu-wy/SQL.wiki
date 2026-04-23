@@ -1,18 +1,15 @@
 WITH FirstLastDates AS (
     SELECT 
-        abcId,
-        MIN(CAST(StartDate AS DATE)) AS first_day,
-        MAX(CAST(StartDate AS DATE)) AS last_day
+        badgeId,
+        MIN(CAST(InsertDateTime AS DATE)) AS first_day,
+        MAX(CAST(InsertDateTime AS DATE)) AS last_day
     FROM X
-    GROUP BY abcId
+    GROUP BY badgeId
 ),
 DateRange AS (
     SELECT 
-        f.abcId,
-        calendar_date,
-        DATEPART(YEAR, calendar_date) AS year_num,
-        DATEPART(WEEK, calendar_date) AS week_num,
-        DATEPART(MONTH, calendar_date) AS month_num
+        f.badgeId,
+        calendar_date
     FROM FirstLastDates f
     CROSS APPLY (
         SELECT DATEADD(DAY, n.n, f.first_day) AS calendar_date
@@ -23,172 +20,85 @@ DateRange AS (
         WHERE DATEADD(DAY, n.n, f.first_day) <= f.last_day
     ) dates
 ),
-DailyCounts AS (
+DailyData AS (
     SELECT 
-        dr.abcId,
+        dr.badgeId,
         dr.calendar_date,
-        dr.year_num,
-        dr.week_num,
-        dr.month_num,
-        COUNT(x.abcId) AS daily_count,
-        CASE WHEN COUNT(x.abcId) > 0 THEN 1 ELSE 0 END AS has_record,
-        -- IsDeleted dziennie
-        MIN(CAST(x.IsDeleted AS INT)) AS min_IsDeleted_Day,
-        MAX(CAST(x.IsDeleted AS INT)) AS max_IsDeleted_Day,
-        AVG(CAST(x.IsDeleted AS DECIMAL(10,2))) AS avg_IsDeleted_Day,
-        -- IsExpired dziennie
-        MIN(CAST(x.IsExpired AS INT)) AS min_IsExpired_Day,
-        MAX(CAST(x.IsExpired AS INT)) AS max_IsExpired_Day,
-        AVG(CAST(x.IsExpired AS DECIMAL(10,2))) AS avg_IsExpired_Day
+        COUNT(x.badgeId) AS daily_count,
+        MIN(CAST(x.IsDeleted AS INT)) AS minIsDeleted_Day,
+        MAX(CAST(x.IsDeleted AS INT)) AS maxIsDeleted_Day,
+        AVG(CAST(x.IsDeleted AS DECIMAL(10,2))) AS avgIsDeleted_Day,
+        MIN(CAST(x.IsExpired AS INT)) AS minIsExpired_Day,
+        MAX(CAST(x.IsExpired AS INT)) AS maxIsExpired_Day,
+        AVG(CAST(x.IsExpired AS DECIMAL(10,2))) AS avgIsExpired_Day
     FROM DateRange dr
-    LEFT JOIN X x ON dr.abcId = x.abcId 
-        AND CAST(x.StartDate AS DATE) = dr.calendar_date
-    GROUP BY dr.abcId, dr.calendar_date, dr.year_num, dr.week_num, dr.month_num
+    LEFT JOIN X x ON dr.badgeId = x.badgeId 
+        AND CAST(x.InsertDateTime AS DATE) = dr.calendar_date
+    GROUP BY dr.badgeId, dr.calendar_date
 ),
-WeeklyAgg AS (
+WeeklyData AS (
     SELECT 
-        abcId,
-        year_num,
-        week_num,
-        -- Liczba wpisów
+        badgeId,
+        DATEPART(YEAR, calendar_date) AS year_num,
+        DATEPART(WEEK, calendar_date) AS week_num,
         SUM(daily_count) AS weekly_count,
-        COUNT(*) AS days_in_week,
-        SUM(has_record) AS days_with_records_in_week,
-        -- IsDeleted tygodniowo
-        MIN(min_IsDeleted_Day) AS min_IsDeleted_Week,
-        MAX(max_IsDeleted_Day) AS max_IsDeleted_Week,
-        AVG(avg_IsDeleted_Day) AS avg_IsDeleted_Week,
-        -- IsExpired tygodniowo
-        MIN(min_IsExpired_Day) AS min_IsExpired_Week,
-        MAX(max_IsExpired_Day) AS max_IsExpired_Week,
-        AVG(avg_IsExpired_Day) AS avg_IsExpired_Week
-    FROM DailyCounts
-    GROUP BY abcId, year_num, week_num
+        MIN(minIsDeleted_Day) AS minIsDeleted_Week,
+        MAX(maxIsDeleted_Day) AS maxIsDeleted_Week,
+        AVG(avgIsDeleted_Day) AS avgIsDeleted_Week,
+        MIN(minIsExpired_Day) AS minIsExpired_Week,
+        MAX(maxIsExpired_Day) AS maxIsExpired_Week,
+        AVG(avgIsExpired_Day) AS avgIsExpired_Week
+    FROM DailyData
+    GROUP BY badgeId, DATEPART(YEAR, calendar_date), DATEPART(WEEK, calendar_date)
 ),
-MonthlyAgg AS (
+MonthlyData AS (
     SELECT 
-        abcId,
-        year_num,
-        month_num,
-        -- Liczba wpisów
+        badgeId,
+        DATEPART(YEAR, calendar_date) AS year_num,
+        DATEPART(MONTH, calendar_date) AS month_num,
         SUM(daily_count) AS monthly_count,
-        COUNT(*) AS days_in_month,
-        SUM(has_record) AS days_with_records_in_month,
-        -- IsDeleted miesięcznie
-        MIN(min_IsDeleted_Day) AS min_IsDeleted_Month,
-        MAX(max_IsDeleted_Day) AS max_IsDeleted_Month,
-        AVG(avg_IsDeleted_Day) AS avg_IsDeleted_Month,
-        -- IsExpired miesięcznie
-        MIN(min_IsExpired_Day) AS min_IsExpired_Month,
-        MAX(max_IsExpired_Day) AS max_IsExpired_Month,
-        AVG(avg_IsExpired_Day) AS avg_IsExpired_Month
-    FROM DailyCounts
-    GROUP BY abcId, year_num, month_num
+        MIN(minIsDeleted_Day) AS minIsDeleted_Month,
+        MAX(maxIsDeleted_Day) AS maxIsDeleted_Month,
+        AVG(avgIsDeleted_Day) AS avgIsDeleted_Month,
+        MIN(minIsExpired_Day) AS minIsExpired_Month,
+        MAX(maxIsExpired_Day) AS maxIsExpired_Month,
+        AVG(avgIsExpired_Day) AS avgIsExpired_Month
+    FROM DailyData
+    GROUP BY badgeId, DATEPART(YEAR, calendar_date), DATEPART(MONTH, calendar_date)
 )
 SELECT 
-    dc.abcId,
-    
-    -- ========================================
-    -- DNI - liczba wpisów
-    -- ========================================
-    AVG(CAST(dc.daily_count AS DECIMAL(10,2))) AS avgDay,
-    MAX(dc.daily_count) AS maxDay,
-    MIN(dc.daily_count) AS minDay,
-    
-    -- ========================================
-    -- DNI - IsDeleted
-    -- ========================================
-    AVG(dc.min_IsDeleted_Day) AS avgMinIsDeleted_Day,
-    MAX(dc.min_IsDeleted_Day) AS maxMinIsDeleted_Day,
-    MIN(dc.min_IsDeleted_Day) AS minMinIsDeleted_Day,
-    AVG(dc.max_IsDeleted_Day) AS avgMaxIsDeleted_Day,
-    MAX(dc.max_IsDeleted_Day) AS maxMaxIsDeleted_Day,
-    MIN(dc.max_IsDeleted_Day) AS minMaxIsDeleted_Day,
-    AVG(dc.avg_IsDeleted_Day) AS avgAvgIsDeleted_Day,
-    
-    -- ========================================
-    -- DNI - IsExpired
-    -- ========================================
-    AVG(dc.min_IsExpired_Day) AS avgMinIsExpired_Day,
-    MAX(dc.min_IsExpired_Day) AS maxMinIsExpired_Day,
-    MIN(dc.min_IsExpired_Day) AS minMinIsExpired_Day,
-    AVG(dc.max_IsExpired_Day) AS avgMaxIsExpired_Day,
-    MAX(dc.max_IsExpired_Day) AS maxMaxIsExpired_Day,
-    MIN(dc.max_IsExpired_Day) AS minMaxIsExpired_Day,
-    AVG(dc.avg_IsExpired_Day) AS avgAvgIsExpired_Day,
-    
-    -- ========================================
-    -- TYGODNIE - liczba wpisów
-    -- ========================================
-    AVG(CAST(wa.weekly_count AS DECIMAL(10,2))) AS avgWeek,
-    MAX(wa.weekly_count) AS maxWeek,
-    MIN(CASE WHEN wa.days_with_records_in_week = 0 THEN 0 ELSE wa.weekly_count END) AS minWeek,
-    
-    -- ========================================
-    -- TYGODNIE - IsDeleted
-    -- ========================================
-    AVG(wa.min_IsDeleted_Week) AS avgMinIsDeleted_Week,
-    MAX(wa.min_IsDeleted_Week) AS maxMinIsDeleted_Week,
-    MIN(wa.min_IsDeleted_Week) AS minMinIsDeleted_Week,
-    AVG(wa.max_IsDeleted_Week) AS avgMaxIsDeleted_Week,
-    MAX(wa.max_IsDeleted_Week) AS maxMaxIsDeleted_Week,
-    MIN(wa.max_IsDeleted_Week) AS minMaxIsDeleted_Week,
-    AVG(wa.avg_IsDeleted_Week) AS avgAvgIsDeleted_Week,
-    
-    -- ========================================
-    -- TYGODNIE - IsExpired
-    -- ========================================
-    AVG(wa.min_IsExpired_Week) AS avgMinIsExpired_Week,
-    MAX(wa.min_IsExpired_Week) AS maxMinIsExpired_Week,
-    MIN(wa.min_IsExpired_Week) AS minMinIsExpired_Week,
-    AVG(wa.max_IsExpired_Week) AS avgMaxIsExpired_Week,
-    MAX(wa.max_IsExpired_Week) AS maxMaxIsExpired_Week,
-    MIN(wa.max_IsExpired_Week) AS minMaxIsExpired_Week,
-    AVG(wa.avg_IsExpired_Week) AS avgAvgIsExpired_Week,
-    
-    -- ========================================
-    -- MIESIĄCE - liczba wpisów
-    -- ========================================
-    AVG(CAST(ma.monthly_count AS DECIMAL(10,2))) AS avgMonth,
-    MAX(ma.monthly_count) AS maxMonth,
-    MIN(CASE WHEN ma.days_with_records_in_month = 0 THEN 0 ELSE ma.monthly_count END) AS minMonth,
-    
-    -- ========================================
-    -- MIESIĄCE - IsDeleted
-    -- ========================================
-    AVG(ma.min_IsDeleted_Month) AS avgMinIsDeleted_Month,
-    MAX(ma.min_IsDeleted_Month) AS maxMinIsDeleted_Month,
-    MIN(ma.min_IsDeleted_Month) AS minMinIsDeleted_Month,
-    AVG(ma.max_IsDeleted_Month) AS avgMaxIsDeleted_Month,
-    MAX(ma.max_IsDeleted_Month) AS maxMaxIsDeleted_Month,
-    MIN(ma.max_IsDeleted_Month) AS minMaxIsDeleted_Month,
-    AVG(ma.avg_IsDeleted_Month) AS avgAvgIsDeleted_Month,
-    
-    -- ========================================
-    -- MIESIĄCE - IsExpired
-    -- ========================================
-    AVG(ma.min_IsExpired_Month) AS avgMinIsExpired_Month,
-    MAX(ma.min_IsExpired_Month) AS maxMinIsExpired_Month,
-    MIN(ma.min_IsExpired_Month) AS minMinIsExpired_Month,
-    AVG(ma.max_IsExpired_Month) AS avgMaxIsExpired_Month,
-    MAX(ma.max_IsExpired_Month) AS maxMaxIsExpired_Month,
-    MIN(ma.max_IsExpired_Month) AS minMaxIsExpired_Month,
-    AVG(ma.avg_IsExpired_Month) AS avgAvgIsExpired_Month,
-    
-    -- ========================================
-    -- DODATKOWE - globalne statystyki dni
-    -- ========================================
-    SUM(dc.has_record) AS dni_z_wpisami,
-    COUNT(*) - SUM(dc.has_record) AS dni_bez_wpisow,
-    COUNT(*) AS wszystkie_dni_w_zakresie,
-    CAST(SUM(dc.has_record) AS DECIMAL(10,2)) / COUNT(*) * 100 AS procent_dni_z_wpisami
-
-FROM DailyCounts dc
-JOIN WeeklyAgg wa ON dc.abcId = wa.abcId 
-    AND dc.year_num = wa.year_num 
-    AND dc.week_num = wa.week_num
-JOIN MonthlyAgg ma ON dc.abcId = ma.abcId 
-    AND dc.year_num = ma.year_num 
-    AND dc.month_num = ma.month_num
-GROUP BY dc.abcId
-ORDER BY dc.abcId;
+    d.badgeId,
+    COUNT(DISTINCT CASE WHEN d.daily_count > 0 THEN d.calendar_date END) AS daysCount,
+    SUM(d.daily_count) AS rowsCount,
+    AVG(CAST(d.daily_count AS DECIMAL(10,2))) AS avgDay,
+    MIN(d.daily_count) AS minDay,
+    MAX(d.daily_count) AS maxDay,
+    AVG(CAST(w.weekly_count AS DECIMAL(10,2))) AS avgWeek,
+    MIN(w.weekly_count) AS minWeek,
+    MAX(w.weekly_count) AS maxWeek,
+    AVG(CAST(m.monthly_count AS DECIMAL(10,2))) AS avgMonth,
+    MIN(m.monthly_count) AS minMonth,
+    MAX(m.monthly_count) AS maxMonth,
+    MIN(d.minIsDeleted_Day) AS minIsDeleted_Day,
+    MAX(d.maxIsDeleted_Day) AS maxIsDeleted_Day,
+    AVG(d.avgIsDeleted_Day) AS avgIsDeleted_Day,
+    MIN(w.minIsDeleted_Week) AS minIsDeleted_Week,
+    MAX(w.maxIsDeleted_Week) AS maxIsDeleted_Week,
+    AVG(w.avgIsDeleted_Week) AS avgIsDeleted_Week,
+    MIN(m.minIsDeleted_Month) AS minIsDeleted_Month,
+    MAX(m.maxIsDeleted_Month) AS maxIsDeleted_Month,
+    AVG(m.avgIsDeleted_Month) AS avgIsDeleted_Month,
+    MIN(d.minIsExpired_Day) AS minIsExpired_Day,
+    MAX(d.maxIsExpired_Day) AS maxIsExpired_Day,
+    AVG(d.avgIsExpired_Day) AS avgIsExpired_Day,
+    MIN(w.minIsExpired_Week) AS minIsExpired_Week,
+    MAX(w.maxIsExpired_Week) AS maxIsExpired_Week,
+    AVG(w.avgIsExpired_Week) AS avgIsExpired_Week,
+    MIN(m.minIsExpired_Month) AS minIsExpired_Month,
+    MAX(m.maxIsExpired_Month) AS maxIsExpired_Month,
+    AVG(m.avgIsExpired_Month) AS avgIsExpired_Month
+FROM DailyData d
+LEFT JOIN WeeklyData w ON d.badgeId = w.badgeId
+LEFT JOIN MonthlyData m ON d.badgeId = m.badgeId
+GROUP BY d.badgeId
+ORDER BY d.badgeId;
