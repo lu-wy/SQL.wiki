@@ -1,19 +1,25 @@
-$urls = @("url1", "url2", "url3")
-$allSuccess = $true
-
 foreach ($url in $urls) {
     try {
         $response = Invoke-RestMethod $url
         $statusCode = $response.PSObject.Properties["StatusCode"].Value
         
-        if ($statusCode -lt 200 -or $statusCode -ge 300) {
+        if ($statusCode -ge 200 -and $statusCode -lt 300) {
+            Write-Host "OK: $url (Status: $statusCode)" -ForegroundColor Green
+        } else {
             $allSuccess = $false
-            Write-Host "BŁĄD: $url" -ForegroundColor Red
+            Write-Host "BŁĄD: $url (Status: $statusCode)" -ForegroundColor Red
         }
     }
     catch {
         $allSuccess = $false
-        Write-Host "BŁĄD: $url" -ForegroundColor Red
+        
+        # Pobierz status code z wyjątku
+        if ($_.Exception.Response) {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+            Write-Host "BŁĄD: $url (Status: $statusCode - $($_.Exception.Response.StatusDescription))" -ForegroundColor Red
+        } else {
+            Write-Host "BŁĄD: $url - $($_.Exception.Message)" -ForegroundColor Red
+        }
     }
 }
 
