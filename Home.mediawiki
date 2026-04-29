@@ -1,7 +1,10 @@
+$urls = @("url1", "url2", "url3")
+$allSuccess = $true
+
 foreach ($url in $urls) {
     try {
-        $response = Invoke-RestMethod $url
-        $statusCode = $response.PSObject.Properties["StatusCode"].Value
+        $response = Invoke-WebRequest $url -UseBasicParsing
+        $statusCode = $response.StatusCode  # To ZAWSZE działa
         
         if ($statusCode -ge 200 -and $statusCode -lt 300) {
             Write-Host "OK: $url (Status: $statusCode)" -ForegroundColor Green
@@ -12,15 +15,12 @@ foreach ($url in $urls) {
     }
     catch {
         $allSuccess = $false
-        
-        # Pobierz status code z wyjątku
+        # Invoke-WebRequest też rzuca wyjątek przy 4xx/5xx
         if ($_.Exception.Response) {
             $statusCode = [int]$_.Exception.Response.StatusCode
-            Write-Host "BŁĄD: $url (Status: $statusCode - $($_.Exception.Response.StatusDescription))" -ForegroundColor Red
+            Write-Host "BŁĄD: $url (Status: $statusCode)" -ForegroundColor Red
         } else {
             Write-Host "BŁĄD: $url - $($_.Exception.Message)" -ForegroundColor Red
         }
     }
 }
-
-if ($allSuccess) { exit 0 } else { exit 1 }
