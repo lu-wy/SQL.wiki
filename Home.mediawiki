@@ -1,26 +1,58 @@
-$urls = @("url1", "url2", "url3")
-$allSuccess = $true
+_🗺️ Plan Działania Krok po Kroku_
+_Oto jak połączyć wszystkie elementy w działającą całość._
 
-foreach ($url in $urls) {
-    try {
-        $response = Invoke-WebRequest $url -UseBasicParsing
-        $statusCode = $response.StatusCode  # To ZAWSZE działa
-        
-        if ($statusCode -ge 200 -and $statusCode -lt 300) {
-            Write-Host "OK: $url (Status: $statusCode)" -ForegroundColor Green
-        } else {
-            $allSuccess = $false
-            Write-Host "BŁĄD: $url (Status: $statusCode)" -ForegroundColor Red
-        }
-    }
-    catch {
-        $allSuccess = $false
-        # Invoke-WebRequest też rzuca wyjątek przy 4xx/5xx
-        if ($_.Exception.Response) {
-            $statusCode = [int]$_.Exception.Response.StatusCode
-            Write-Host "BŁĄD: $url (Status: $statusCode)" -ForegroundColor Red
-        } else {
-            Write-Host "BŁĄD: $url - $($_.Exception.Message)" -ForegroundColor Red
-        }
-    }
-}
+_Krok 1: Uruchom Postgres w Dockerze_
+_To jest Twoja baza danych. Stwórz plik docker-compose.yml:_
+
+_yaml_
+_version: '3.8'_
+_services:_
+  _postgres:_
+    _image: pgvector/pgvector:pg17_
+    _environment:_
+      _POSTGRES_DB: mojabaza      # Nazwa Twojej bazy_
+      _POSTGRES_USER: mojuser      # Nazwa użytkownika_
+      _POSTGRES_PASSWORD: mojehaslo # Hasło_
+    _ports:_
+      _- "5432:5432"               # Mapujemy port_
+    _volumes:_
+      _- postgres_data:/var/lib/postgresql/data_
+
+_volumes:_
+  _postgres_data:_
+_Uruchom w terminalu: docker-compose up -d_
+
+_Krok 2: Wybierz i Skonfiguruj Swój Język_
+_Opcja A: Ścieżka Python (MCP Server)_
+
+_Sklonuj oficjalne repozytorium Microsoft: git clone https://github.com/Azure-Samples/azure-postgresql-mcp.git_
+
+_Utwórz i aktywuj wirtualne środowisko Pythona._
+
+_Zainstaluj zależności: pip install mcp[cli] psycopg[binary] azure-identity._
+
+_Kluczowe: Skonfiguruj zmienne środowiskowe, aby serwer MCP połączył się z Twoim lokalnym Postgresem (uruchomionym w Dockerze):_
+
+_bash_
+_PGHOST=localhost_
+_PGUSER=mojuser_
+_PGPASSWORD=mojehaslo_
+_PGDATABASE=mojabaza_
+_Uruchom serwer MCP, wskazując mu plik azure_postgresql_mcp.py z repozytorium._
+
+_Opcja B: Ścieżka C# (MCP Client)_
+
+_Utwórz nowy projekt konsolowy .NET: dotnet new console -n MCPHostApp_
+
+_Dodaj niezbędne pakiety NuGet:_
+
+_bash_
+_dotnet add package Azure.AI.OpenAI --prerelease_
+_dotnet add package ModelContextProtocol --prerelease_
+_```[citation:7]_
+_Użyj kodu z oficjalnej dokumentacji Microsoftu, który tworzy klienta, łączy się z serwerem MCP i uruchamia pętlę konwersacji z Azure AI. Pamiętaj, aby w kodzie podmienić <your-azure-openai-endpoint> na swój endpoint z Azure AI Foundry._
+
+_Krok 3: Połącz z Azure AI Foundry_
+_W portalu Azure AI Foundry, podczas tworzenia Agenta, w sekcji Narzędzia wybierz Dodaj nowe narzędzie -> Azure Database for PostgreSQL._
+
+_Jako URL serwera MCP wskaż swój lokalny endpoint (np. jeśli uruchomiłeś serwer w Pythonie, będzie to http://localhost:8000 lub podobny)._
