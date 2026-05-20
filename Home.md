@@ -1,1 +1,2 @@
-<img width="744" height="781" alt="image" src="https://github.com/user-attachments/assets/44d9d0ad-7104-4753-86fe-8d22bb9d964e" />
+dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
