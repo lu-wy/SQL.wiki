@@ -1,49 +1,37 @@
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'cat');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'banana');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'airplane');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'pipe');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'cloud');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'hammer');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'pencil');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'tiger');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'apple');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'carrot');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'rocket');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'spoon');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'giraffe');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'donut');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'helmet');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'lamp');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'octopus');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'pizza');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'umbrella');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'violin');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'zebra');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'balloon');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'cactus');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'dolphin');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'elephant');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'frog');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'guitar');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'hat');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'igloo');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'jacket');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'kangaroo');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'lemon');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'microscope');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'notebook');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'ostrich');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'panda');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'quill');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'rainbow');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'snake');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'telescope');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'unicorn');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'volcano');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'whale');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'xylophone');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'yogurt');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'zoo');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'bicycle');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'candle');
-INSERT INTO [dbo].[objects] ([keyword]) VALUES (N'drum');
+public class CsvGenerator
+{
+    private readonly string _dateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+    private readonly string _dateOnlyFormat = "yyyy-MM-dd";
+    
+    // Metoda pomocnicza
+    private string FormatValue(object value)
+    {
+        if (value == null)
+            return "";
+            
+        return value switch
+        {
+            DateTime dt => dt.ToString(_dateTimeFormat),
+            DateTimeOffset dto => dto.ToString(_dateTimeFormat),
+            DateOnly date => date.ToString(_dateOnlyFormat),
+            TimeOnly time => time.ToString("HH:mm:ss"),
+            _ => value.ToString() ?? ""
+        };
+    }
+    
+    // W Twojej metodzie:
+    foreach (var item in items)
+    {
+        var values = properties
+            .Where(p => !excludedProperties.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+            .Select(p => 
+            {
+                var rawValue = p.GetValue(item);
+                var formattedValue = FormatValue(rawValue);
+                var escapedValue = formattedValue.Replace("\"", "\"\"");
+                return $"\"{escapedValue}\"";
+            });
+        
+        csv.AppendLine(string.Join(valueSeparator, values) + lineSeparator);
+    }
+}
