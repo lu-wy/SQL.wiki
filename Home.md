@@ -35,10 +35,8 @@ class Program
         await using var pgConn = new NpgsqlConnection(pgConnString);
         await pgConn.OpenAsync();
         
-        // Włączenie rozszerzenia vector
         await new NpgsqlCommand("CREATE EXTENSION IF NOT EXISTS vector", pgConn).ExecuteNonQueryAsync();
         
-        // Tworzenie tabeli z oryginalnymi nazwami kolumn
         await new NpgsqlCommand(@"
             CREATE TABLE IF NOT EXISTS rag_models (
                 id SERIAL PRIMARY KEY,
@@ -54,7 +52,6 @@ class Program
                 embedding vector(768)
             )", pgConn).ExecuteNonQueryAsync();
         
-        // Indeks HNSW dla szybkiego wyszukiwania
         await new NpgsqlCommand(@"
             CREATE INDEX IF NOT EXISTS idx_rag_models_embedding 
             ON rag_models USING hnsw (embedding vector_cosine_ops)", pgConn).ExecuteNonQueryAsync();
@@ -94,8 +91,17 @@ class Program
         
         foreach (var model in models)
         {
-            // Połącz wszystkie pola w jeden tekst
-            var textToEmbed = string.Join(" ", model.Values);
+            // Embedujemy WSZYSTKIE kolumny - nie wiemy o co user zapyta
+            var textToEmbed = $@"
+ModelName: {model.GetValueOrDefault("ModelName", "")}
+TableName: {model.GetValueOrDefault("TableName", "")}
+Type: {model.GetValueOrDefault("Type", "")}
+AttributeName: {model.GetValueOrDefault("AttributeName", "")}
+MeasureName: {model.GetValueOrDefault("MeasureName", "")}
+SourceColumn: {model.GetValueOrDefault("SourceColumn", "")}
+FormatString: {model.GetValueOrDefault("FormatString", "")}
+Description: {model.GetValueOrDefault("Description", "")}
+Comment: {model.GetValueOrDefault("Comment", "")}";
             
             // Generowanie embeddingu
             var embedRequest = new { model = "nomic-embed-text", input = textToEmbed };
@@ -110,21 +116,21 @@ class Program
             for (int i = 0; i < embeddingVector.Length; i++)
                 embeddingVector[i] = (float)embedding[i].GetDouble();
             
-            // Zapisz do Postgres z oryginalnymi nazwami kolumn
+            // Zapisz do Postgres
             var insertCmd = new NpgsqlCommand(@"
                 INSERT INTO rag_models 
                 (ModelName, TableName, Type, AttributeName, MeasureName, SourceColumn, FormatString, Description, Comment, embedding) 
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector)", pgConn);
             
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("ModelName") ? model["ModelName"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("TableName") ? model["TableName"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("Type") ? model["Type"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("AttributeName") ? model["AttributeName"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("MeasureName") ? model["MeasureName"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("SourceColumn") ? model["SourceColumn"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("FormatString") ? model["FormatString"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("Description") ? model["Description"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("Comment") ? model["Comment"] : "");
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("ModelName", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("TableName", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("Type", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("AttributeName", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("MeasureName", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("SourceColumn", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("FormatString", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("Description", ""));
+            insertCmd.Parameters.AddWithValue(model.GetValueOrDefault("Comment", ""));
             insertCmd.Parameters.AddWithValue(embeddingVector);
             
             await insertCmd.ExecuteNonQueryAsync();
@@ -145,10 +151,18 @@ class Program
             string query = Console.ReadLine();
             if (string.IsNullOrWhiteSpace(query) || query.ToLower() == "exit") break;
             
+            Console.WriteLine("\n🤔 Szukam odpowiedzi...\n");
+            
             // Embedowanie pytania
             var embedRequest = new { model = "nomic-embed-text", input = query };
             var response = await httpClient.PostAsync("/api/embed", 
                 new StringContent(JsonSerializer.Serialize(embedRequest), Encoding.UTF8, "application/json"));
+            
+            if (!response.IsSuccessStatusCode)
+            {
+                Console.WriteLine("❌ Błąd generowania embeddingu");
+                continue;
+            }
             
             var responseContent = await response.Content.ReadAsStringAsync();
             using JsonDocument doc = JsonDocument.Parse(responseContent);
@@ -158,30 +172,55 @@ class Program
             for (int i = 0; i < queryVector.Length; i++)
                 queryVector[i] = (float)embedding[i].GetDouble();
             
-            // Wyszukiwanie podobnych (indeks HNSW używany automatycznie)
+            // Znajdź 5 najbardziej podobnych rekordów i zwróć WSZYSTKIE kolumny
             var searchCmd = new NpgsqlCommand(@"
-                SELECT ModelName, AttributeName, MeasureName, Description, 
-                       1 - (embedding <=> $1::vector) AS similarity
+                SELECT 
+                    ModelName, TableName, Type, AttributeName, MeasureName, 
+                    SourceColumn, FormatString, Description, Comment,
+                    1 - (embedding <=> $1::vector) AS similarity
                 FROM rag_models
                 ORDER BY embedding <=> $1::vector
-                LIMIT 3", pgConn);
+                LIMIT 5", pgConn);
             
             searchCmd.Parameters.AddWithValue(queryVector);
             
-            var results = new List<string>();
+            var context = new StringBuilder();
+            var results = new List<Dictionary<string, string>>();
+            
             using var searchReader = await searchCmd.ExecuteReaderAsync();
             
             while (await searchReader.ReadAsync())
             {
-                var modelName = searchReader.GetString(0);
-                var attributeName = searchReader.GetString(1);
-                var measureName = searchReader.GetString(2);
+                var result = new Dictionary<string, string>
+                {
+                    ["ModelName"] = searchReader.IsDBNull(0) ? "" : searchReader.GetString(0),
+                    ["TableName"] = searchReader.IsDBNull(1) ? "" : searchReader.GetString(1),
+                    ["Type"] = searchReader.IsDBNull(2) ? "" : searchReader.GetString(2),
+                    ["AttributeName"] = searchReader.IsDBNull(3) ? "" : searchReader.GetString(3),
+                    ["MeasureName"] = searchReader.IsDBNull(4) ? "" : searchReader.GetString(4),
+                    ["SourceColumn"] = searchReader.IsDBNull(5) ? "" : searchReader.GetString(5),
+                    ["FormatString"] = searchReader.IsDBNull(6) ? "" : searchReader.GetString(6),
+                    ["Description"] = searchReader.IsDBNull(7) ? "" : searchReader.GetString(7),
+                    ["Comment"] = searchReader.IsDBNull(8) ? "" : searchReader.GetString(8),
+                    ["Similarity"] = searchReader.GetDouble(9).ToString("P1")
+                };
                 
-                results.Add($"- {modelName} / {attributeName} / {measureName}");
-                Console.WriteLine($"\n📊 Znaleziono: {modelName} - {attributeName} (podob: {searchReader.GetDouble(4):P1})");
+                results.Add(result);
                 
-                if (!searchReader.IsDBNull(3))
-                    Console.WriteLine($"   Opis: {searchReader.GetString(3)}");
+                // Buduj kontekst dla LLM
+                context.AppendLine($"=== Rekord {results.Count} (podobieństwo: {result["Similarity"]}) ===");
+                context.AppendLine($"ModelName: {result["ModelName"]}");
+                context.AppendLine($"TableName: {result["TableName"]}");
+                context.AppendLine($"Type: {result["Type"]}");
+                context.AppendLine($"AttributeName: {result["AttributeName"]}");
+                context.AppendLine($"MeasureName: {result["MeasureName"]}");
+                context.AppendLine($"SourceColumn: {result["SourceColumn"]}");
+                context.AppendLine($"FormatString: {result["FormatString"]}");
+                context.AppendLine($"Description: {result["Description"]}");
+                context.AppendLine($"Comment: {result["Comment"]}");
+                context.AppendLine();
+                
+                Console.WriteLine($"📊 Znaleziono: {result["MeasureName"]}{result["AttributeName"]} (podob: {result["Similarity"]})");
             }
             
             if (results.Count == 0)
@@ -190,18 +229,67 @@ class Program
                 continue;
             }
             
-            // Zapytaj LLM o odpowiedź
-            var prompt = $"Na podstawie tych danych:\n{string.Join("\n", results)}\n\nOdpowiedz na pytanie: {query}\n\nKrótka odpowiedź po polsku.";
+            Console.WriteLine($"\n📋 Przekazuję do LLM {results.Count} rekordów\n");
             
-            var chatRequest = new { model = "llama3.1", prompt = prompt, stream = false };
-            var chatResponse = await httpClient.PostAsync("/api/generate", 
-                new StringContent(JsonSerializer.Serialize(chatRequest), Encoding.UTF8, "application/json"));
+            // LLM dostaje CAŁY kontekst i może odpowiedzieć na wszystko
+            var prompt = $@"
+Jesteś asystentem ds. modelowania danych. Odpowiadaj na pytania na podstawie DOSTARCZONEGO KONTEKSTU.
+
+KONTEKST (dane z bazy modeli):
+{context}
+
+PYTANIE UŻYTKOWNIKA: {query}
+
+ZASADY:
+1. Odpowiadaj TYLKO na podstawie powyższego kontekstu
+2. Jeśli pytanie dotyczy miary - podaj jej nazwę, opis, source column itp.
+3. Jeśli pytanie o model - wymień wszystkie miary/atrybuty z tego modelu
+4. Jeśli pytanie o źródło danych - wskaż SourceColumn
+5. Jeśli kontekst nie zawiera odpowiedzi - napisz "Nie mam takich informacji w bazie danych"
+6. Odpowiadaj w języku POLSKIM
+7. Bądź konkretny i pomocny
+
+ODPOWIEDŹ:";
             
-            var chatContent = await chatResponse.Content.ReadAsStringAsync();
-            using JsonDocument chatDoc = JsonDocument.Parse(chatContent);
+            var generateRequest = new 
+            { 
+                model = "llama3.1",
+                prompt = prompt, 
+                stream = false,
+                options = new { temperature = 0.3, num_predict = 1000 }
+            };
             
-            Console.WriteLine($"\n💬 Odpowiedź: {chatDoc.RootElement.GetProperty("response").GetString()}\n");
-            Console.WriteLine(new string('=', 80) + "\n");
+            var llmResponse = await httpClient.PostAsync("/api/generate", 
+                new StringContent(JsonSerializer.Serialize(generateRequest), Encoding.UTF8, "application/json"));
+            
+            if (!llmResponse.IsSuccessStatusCode)
+            {
+                var error = await llmResponse.Content.ReadAsStringAsync();
+                Console.WriteLine($"❌ Błąd LLM ({llmResponse.StatusCode}): {error}");
+                Console.WriteLine("\n⚠️ Pokazuję znalezione dane bez LLM:");
+                Console.WriteLine(context.ToString());
+            }
+            else
+            {
+                var llmContent = await llmResponse.Content.ReadAsStringAsync();
+                using JsonDocument llmDoc = JsonDocument.Parse(llmContent);
+                if (llmDoc.RootElement.TryGetProperty("response", out JsonElement answer))
+                {
+                    Console.WriteLine($"💬 Odpowiedź:\n{answer.GetString()}\n");
+                }
+            }
+            
+            Console.WriteLine(new string('=', 80));
+            Console.WriteLine();
         }
+    }
+}
+
+// Helper do bezpiecznego pobierania wartości z Dictionary
+public static class DictionaryExtensions
+{
+    public static string GetValueOrDefault(this Dictionary<string, string> dict, string key, string defaultValue)
+    {
+        return dict.ContainsKey(key) ? dict[key] : defaultValue;
     }
 }
