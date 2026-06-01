@@ -38,19 +38,19 @@ class Program
         // Włączenie rozszerzenia vector
         await new NpgsqlCommand("CREATE EXTENSION IF NOT EXISTS vector", pgConn).ExecuteNonQueryAsync();
         
-        // Tworzenie tabeli
+        // Tworzenie tabeli z oryginalnymi nazwami kolumn
         await new NpgsqlCommand(@"
             CREATE TABLE IF NOT EXISTS rag_models (
                 id SERIAL PRIMARY KEY,
-                model_name TEXT,
-                table_name TEXT,
-                type TEXT,
-                attribute_name TEXT,
-                measure_name TEXT,
-                source_column TEXT,
-                format_string TEXT,
-                description TEXT,
-                comment TEXT,
+                ModelName TEXT,
+                TableName TEXT,
+                Type TEXT,
+                AttributeName TEXT,
+                MeasureName TEXT,
+                SourceColumn TEXT,
+                FormatString TEXT,
+                Description TEXT,
+                Comment TEXT,
                 embedding vector(768)
             )", pgConn).ExecuteNonQueryAsync();
         
@@ -110,21 +110,21 @@ class Program
             for (int i = 0; i < embeddingVector.Length; i++)
                 embeddingVector[i] = (float)embedding[i].GetDouble();
             
-            // Zapisz do Postgres
+            // Zapisz do Postgres z oryginalnymi nazwami kolumn
             var insertCmd = new NpgsqlCommand(@"
                 INSERT INTO rag_models 
-                (model_name, table_name, type, attribute_name, measure_name, source_column, format_string, description, comment, embedding) 
+                (ModelName, TableName, Type, AttributeName, MeasureName, SourceColumn, FormatString, Description, Comment, embedding) 
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector)", pgConn);
             
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("model_name") ? model["model_name"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("table_name") ? model["table_name"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("type") ? model["type"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("attribute_name") ? model["attribute_name"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("measure_name") ? model["measure_name"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("source_column") ? model["source_column"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("format_string") ? model["format_string"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("description") ? model["description"] : "");
-            insertCmd.Parameters.AddWithValue(model.ContainsKey("comment") ? model["comment"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("ModelName") ? model["ModelName"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("TableName") ? model["TableName"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("Type") ? model["Type"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("AttributeName") ? model["AttributeName"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("MeasureName") ? model["MeasureName"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("SourceColumn") ? model["SourceColumn"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("FormatString") ? model["FormatString"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("Description") ? model["Description"] : "");
+            insertCmd.Parameters.AddWithValue(model.ContainsKey("Comment") ? model["Comment"] : "");
             insertCmd.Parameters.AddWithValue(embeddingVector);
             
             await insertCmd.ExecuteNonQueryAsync();
@@ -160,7 +160,7 @@ class Program
             
             // Wyszukiwanie podobnych (indeks HNSW używany automatycznie)
             var searchCmd = new NpgsqlCommand(@"
-                SELECT model_name, attribute_name, measure_name, description, 
+                SELECT ModelName, AttributeName, MeasureName, Description, 
                        1 - (embedding <=> $1::vector) AS similarity
                 FROM rag_models
                 ORDER BY embedding <=> $1::vector
