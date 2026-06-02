@@ -1,5 +1,1 @@
-curl http://localhost:11434/api/generate -d '{
-  "model": "llama3.1:8b",
-  "prompt": "Say hello",
-  "stream": false
-}'
+Invoke-WebRequest -Uri http://localhost:11434/api/generate -Method POST -ContentType "application/json" -Body '{"model": "llama3.1:8b", "prompt": "Say hello", "stream": false}'
