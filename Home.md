@@ -1,26 +1,33 @@
-using Npgsql;
-
-public async Task BulkInsertDataAsync(List<Dictionary<string, string>> data, string connectionString)
-{
-    using var conn = new NpgsqlConnection(connectionString);
-    await conn.OpenAsync();
-
-    using var writer = conn.BeginBinaryImport(
-        "COPY twoja_tabela (rowid, modelname, tablename, atributtename, expression, description, dictmeasuresource, relatedmeasuresource) FROM STDIN (FORMAT BINARY)"
-    );
-
-    foreach (var row in data)
-    {
-        writer.StartRow();
-        writer.Write(row.GetValueOrDefault("rowId"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("modelname"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("tablename"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("atributtename"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("expression"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("description"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("dictmeasuresource"), NpgsqlTypes.NpgsqlDbType.Varchar);
-        writer.Write(row.GetValueOrDefault("relatedmeasuresource"), NpgsqlTypes.NpgsqlDbType.Varchar);
+  // 🔄 Konwersja string → DateTime
+        var dateString = row.GetValueOrDefault("modifieddate");
+        DateTime? dateValue = null;
+        
+        if (!string.IsNullOrEmpty(dateString))
+        {
+            // Próbujemy sparsować - obsługuje wiele formatów
+            if (DateTime.TryParse(dateString, out DateTime parsed))
+            {
+                dateValue = parsed;
+            }
+            else if (DateTime.TryParseExact(dateString, new[] { 
+                "yyyy-MM-dd HH:mm:ss", 
+                "yyyy-MM-ddTHH:mm:ss",
+                "MM/dd/yyyy HH:mm:ss",
+                "dd-MM-yyyy HH:mm:ss"
+            }, System.Globalization.CultureInfo.InvariantCulture, 
+            System.Globalization.DateTimeStyles.None, out DateTime parsedExact))
+            {
+                dateValue = parsedExact;
+            }
+        }
+        
+        // Wstaw jako TIMESTAMP (lub NULL jeśli nie udało się sparsować)
+        if (dateValue.HasValue)
+        {
+            writer.Write(dateValue.Value, NpgsqlDbType.Timestamp);
+        }
+        else
+        {
+            writer.Write(DBNull.Value, NpgsqlDbType.Timestamp);
+        }
     }
-
-    await writer.CompleteAsync();
-}
