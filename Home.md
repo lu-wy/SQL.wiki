@@ -1,26 +1,45 @@
-if (array is DictionaryArray dictArray)
+/// <summary>
+/// Konwertuje strumień Arrow na List<List<object>>.
+/// Każdy wewnętrzny List to jeden wiersz, a elementy to wartości w kolumnach.
+/// </summary>
+/// <param name="reader">Czytnik Arrow</param>
+/// <returns>Lista wierszy, gdzie każdy wiersz to lista wartości</returns>
+private List<List<object>> ConvertArrowToList(ArrowStreamReader reader)
+{
+    var result = new List<List<object>>();
+    bool isFirstBatch = true;
+    int columnCount = 0;
+
+    while (true)
     {
-        // Pobierz słownik (unikalne wartości)
-        var dictionary = dictArray.Dictionary;
-        
-        // Pobierz indeks dla danego wiersza
-        var indices = dictArray.Indices;
-        
-        // Pobierz wartość ze słownika używając indeksu
-        int dictIndex = 0;
-        
-        // Indeksy mogą być różnych typów (Int8, Int16, Int32)
-        if (indices is Int8Array int8Indices)
-            dictIndex = int8Indices.GetValue(index) ?? 0;
-        else if (indices is Int16Array int16Indices)
-            dictIndex = int16Indices.GetValue(index) ?? 0;
-        else if (indices is Int32Array int32Indices)
-            dictIndex = int32Indices.GetValue(index) ?? 0;
-        else if (indices is Int64Array int64Indices)
-            dictIndex = (int)(int64Indices.GetValue(index) ?? 0);
-        else
-            return null;
-        
-        // Pobierz wartość ze słownika
-        return GetValueFromArray(dictionary, dictIndex);
+        var batch = reader.ReadNextRecordBatch();
+        if (batch == null) break;
+
+        // Dla pierwszej partii - zapamiętujemy liczbę kolumn
+        if (isFirstBatch)
+        {
+            columnCount = batch.Schema.FieldsList.Count;
+            isFirstBatch = false;
+        }
+
+        // Konwertujemy IEnumerable do listy dla szybszego dostępu
+        var arrays = batch.Arrays.ToList();
+
+        // Przetwarzamy każdy wiersz
+        for (int rowIndex = 0; rowIndex < batch.Length; rowIndex++)
+        {
+            var row = new List<object>(columnCount);
+            
+            for (int colIndex = 0; colIndex < columnCount; colIndex++)
+            {
+                var array = arrays[colIndex];
+                var value = GetValueFromArray(array, rowIndex);
+                row.Add(value ?? DBNull.Value);
+            }
+            
+            result.Add(row);
+        }
     }
+
+    return result;
+}
