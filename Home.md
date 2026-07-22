@@ -1,42 +1,34 @@
-/// <summary>
-/// Konwertuje strumień Arrow na List<List<object>>.
-/// Każdy wewnętrzny List to jeden wiersz, a elementy to wartości w kolumnach.
-/// </summary>
-/// <param name="reader">Czytnik Arrow</param>
-/// <returns>Lista wierszy, gdzie każdy wiersz to lista wartości</returns>
-private List<List<object>> ConvertArrowToList(ArrowStreamReader reader)
+private List<List<object>> ConvertArrowToListWithHeaders(ArrowStreamReader reader)
 {
     var result = new List<List<object>>();
     bool isFirstBatch = true;
-    int columnCount = 0;
+    List<string> headers = null;
 
     while (true)
     {
         var batch = reader.ReadNextRecordBatch();
         if (batch == null) break;
 
-        // Dla pierwszej partii - zapamiętujemy liczbę kolumn
+        // Pobierz tablice (kolumny)
+        var arrays = batch.Arrays.ToList();
+
         if (isFirstBatch)
         {
-            columnCount = batch.Schema.FieldsList.Count;
+            // 1. DODAJ NAGŁÓWKI JAKO PIERWSZY WIERSZ
+            headers = batch.Schema.FieldsList.Select(f => f.Name).ToList();
+            result.Add(new List<object>(headers)); // <-- TO JEST KLUCZOWE!
             isFirstBatch = false;
         }
 
-        // Konwertujemy IEnumerable do listy dla szybszego dostępu
-        var arrays = batch.Arrays.ToList();
-
-        // Przetwarzamy każdy wiersz
+        // 2. DODAJ WIERSZE Z DANYMI
         for (int rowIndex = 0; rowIndex < batch.Length; rowIndex++)
         {
-            var row = new List<object>(columnCount);
-            
-            for (int colIndex = 0; colIndex < columnCount; colIndex++)
+            var row = new List<object>(headers.Count);
+            for (int colIndex = 0; colIndex < headers.Count; colIndex++)
             {
-                var array = arrays[colIndex];
-                var value = GetValueFromArray(array, rowIndex);
+                var value = GetValueFromArray(arrays[colIndex], rowIndex);
                 row.Add(value ?? DBNull.Value);
             }
-            
             result.Add(row);
         }
     }
