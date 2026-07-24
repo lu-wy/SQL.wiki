@@ -13,11 +13,12 @@ public static Dictionary<string, string> JsonToDictionary(string json)
         
         foreach (var item in array)
         {
-            string key = item["nazwaKolumny"]?.ToString();
-            string value = item["nazwaNaKtoraMapujemy"]?.ToString();
-            
-            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
+            // Każdy item to obiekt z jedną właściwością
+            var property = ((JObject)item).Properties().FirstOrDefault();
+            if (property != null)
             {
+                string key = property.Name;        // np. "abc"
+                string value = property.Value.ToString(); // np. "def"
                 dict[key] = value;
             }
         }
