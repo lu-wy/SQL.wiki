@@ -1,1 +1,1 @@
-& "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe" -U postgres -F c -b -v -f "C:\Backups\kb_$(Get-Date -Format 'yyyyMMdd_HHmmss').dump" kb
+& "C:\Program Files\PostgreSQL\16\bin\pg_dumpall.exe" -U postgres -f "C:\Backups\full_$(Get-Date -Format 'yyyyMMdd_HHmmss').sql"
