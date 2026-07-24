@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 public static Dictionary<string, string> JsonToDictionary(string json)
 {
@@ -7,20 +8,25 @@ public static Dictionary<string, string> JsonToDictionary(string json)
     
     try
     {
-        var items = JsonConvert.DeserializeObject<List<dynamic>>(json);
+        var array = JArray.Parse(json);
         var dict = new Dictionary<string, string>();
         
-        foreach (var item in items)
+        foreach (var item in array)
         {
-            string key = item.nazwaKolumny;
-            string value = item.nazwaNaKtoraMapujemy;
-            dict[key] = value;
+            string key = item["nazwaKolumny"]?.ToString();
+            string value = item["nazwaNaKtoraMapujemy"]?.ToString();
+            
+            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
+            {
+                dict[key] = value;
+            }
         }
         
         return dict;
     }
-    catch
+    catch (Exception ex)
     {
+        Console.WriteLine($"Błąd parsowania JSON: {ex.Message}");
         return new Dictionary<string, string>();
     }
 }
