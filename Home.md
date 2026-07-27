@@ -1,22 +1,34 @@
-public void MapPropertyNamesInPlace<T>(List<T> items, Dictionary<string, string> mapping)
+public void MapColumnNamesInPlace<T>(List<T> rows, Dictionary<string, string> mapping)
 {
-    if (mapping == null || mapping.Count == 0 || items == null)
+    if (mapping == null || mapping.Count == 0 || rows == null || rows.Count == 0)
         return;
     
-    var properties = typeof(T).GetProperties()
-        .ToDictionary(p => p.Name, p => p);
+    // Zakładamy że pierwszy element to tablica/lista z nazwami kolumn
+    var firstRow = rows[0];
     
-    foreach (var item in items)
+    // Sprawdzamy czy to tablica obiektów
+    if (firstRow is object[] headerArray)
     {
-        // Dla każdego mapowania
-        foreach (var kvp in mapping)
+        for (int i = 0; i < headerArray.Length; i++)
         {
-            if (properties.TryGetValue(kvp.Key, out PropertyInfo sourceProp) &&
-                properties.TryGetValue(kvp.Value, out PropertyInfo targetProp) &&
-                targetProp.CanWrite)
+            string columnName = headerArray[i]?.ToString();
+            
+            if (!string.IsNullOrEmpty(columnName) && mapping.TryGetValue(columnName, out string newName))
             {
-                var value = sourceProp.GetValue(item);
-                targetProp.SetValue(item, value);
+                headerArray[i] = newName;
+            }
+        }
+    }
+    // Sprawdzamy czy to lista obiektów
+    else if (firstRow is List<object> headerList)
+    {
+        for (int i = 0; i < headerList.Count; i++)
+        {
+            string columnName = headerList[i]?.ToString();
+            
+            if (!string.IsNullOrEmpty(columnName) && mapping.TryGetValue(columnName, out string newName))
+            {
+                headerList[i] = newName;
             }
         }
     }
