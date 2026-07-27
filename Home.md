@@ -1,15 +1,40 @@
-public void MapColumnNamesInPlace(List<object> columnNames, Dictionary<string, string> mapping)
+public List<T> MapPropertyNames<T>(List<T> items, Dictionary<string, string> mapping) where T : new()
 {
     if (mapping == null || mapping.Count == 0)
-        return;
+        return items;
     
-    for (int i = 0; i < columnNames.Count; i++)
+    var result = new List<T>();
+    
+    foreach (var item in items)
     {
-        string columnName = columnNames[i]?.ToString();
+        var newItem = new T();
+        var properties = typeof(T).GetProperties();
         
-        if (!string.IsNullOrEmpty(columnName) && mapping.TryGetValue(columnName, out string newName))
+        foreach (var prop in properties)
         {
-            columnNames[i] = newName;
+            // Sprawdzamy czy właściwość ma być mapowana
+            if (mapping.TryGetValue(prop.Name, out string newPropertyName))
+            {
+                // Szukamy właściwości docelowej
+                var targetProp = properties.FirstOrDefault(p => p.Name == newPropertyName);
+                if (targetProp != null && targetProp.CanWrite)
+                {
+                    var value = prop.GetValue(item);
+                    targetProp.SetValue(newItem, value);
+                }
+            }
+            else
+            {
+                // Kopiujemy wartość jeśli nie ma mapowania
+                if (prop.CanWrite)
+                {
+                    var value = prop.GetValue(item);
+                    prop.SetValue(newItem, value);
+                }
+            }
         }
+        result.Add(newItem);
     }
+    
+    return result;
 }
