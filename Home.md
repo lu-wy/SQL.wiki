@@ -1,40 +1,23 @@
-public List<T> MapPropertyNames<T>(List<T> items, Dictionary<string, string> mapping) where T : new()
+public void MapPropertyNamesInPlace<T>(List<T> items, Dictionary<string, string> mapping)
 {
-    if (mapping == null || mapping.Count == 0)
-        return items;
+    if (mapping == null || mapping.Count == 0 || items == null)
+        return;
     
-    var result = new List<T>();
+    var properties = typeof(T).GetProperties()
+        .ToDictionary(p => p.Name, p => p);
     
     foreach (var item in items)
     {
-        var newItem = new T();
-        var properties = typeof(T).GetProperties();
-        
-        foreach (var prop in properties)
+        // Dla każdego mapowania
+        foreach (var kvp in mapping)
         {
-            // Sprawdzamy czy właściwość ma być mapowana
-            if (mapping.TryGetValue(prop.Name, out string newPropertyName))
+            if (properties.TryGetValue(kvp.Key, out PropertyInfo sourceProp) &&
+                properties.TryGetValue(kvp.Value, out PropertyInfo targetProp) &&
+                targetProp.CanWrite)
             {
-                // Szukamy właściwości docelowej
-                var targetProp = properties.FirstOrDefault(p => p.Name == newPropertyName);
-                if (targetProp != null && targetProp.CanWrite)
-                {
-                    var value = prop.GetValue(item);
-                    targetProp.SetValue(newItem, value);
-                }
-            }
-            else
-            {
-                // Kopiujemy wartość jeśli nie ma mapowania
-                if (prop.CanWrite)
-                {
-                    var value = prop.GetValue(item);
-                    prop.SetValue(newItem, value);
-                }
+                var value = sourceProp.GetValue(item);
+                targetProp.SetValue(item, value);
             }
         }
-        result.Add(newItem);
     }
-    
-    return result;
 }
