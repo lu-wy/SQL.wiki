@@ -17,27 +17,27 @@ public class GraphRoomService
         _graphClient = new GraphServiceClient(clientSecretCredential);
     }
 
-    // Tylko to co potrzebujesz - odpowiednik GetRoomLists()
+    // Odpowiednik GetRoomLists() dla Graph 6.2
     public async Task<List<Room>> GetRoomListsAsync()
     {
         try
         {
             var rooms = new List<Room>();
             
-            // Pobieranie wszystkich pokoi
-            var roomList = await _graphClient.Places
-                .GetAsync(requestConfiguration =>
-                {
-                    requestConfiguration.QueryParameters.Filter = "isRoom eq true";
-                });
+            // W Graph 6.2 Places nie ma bezpośrednio GetAsync
+            // Trzeba użyć innego podejścia
+            var roomList = await _graphClient.Admin
+                .People
+                .FindRooms
+                .GetAsync();
 
             if (roomList?.Value != null)
             {
-                foreach (var place in roomList.Value)
+                foreach (var room in roomList.Value)
                 {
-                    if (place is Room room)
+                    if (room is Room roomObj)
                     {
-                        rooms.Add(room);
+                        rooms.Add(roomObj);
                     }
                 }
             }
