@@ -1,70 +1,91 @@
-using System.Text.Json;
-using System.Net.Http.Headers;
+using Microsoft.Graph;
+using Microsoft.Graph.Models;
+using Azure.Identity;
 
 public class GraphRoomService
 {
-    private readonly HttpClient _httpClient;
-    private readonly string _accessToken;
+    private readonly GraphServiceClient _graphClient;
 
     public GraphRoomService(string tenantId, string clientId, string clientSecret)
     {
-        _httpClient = new HttpClient();
-        _accessToken = GetAccessToken(tenantId, clientId, clientSecret).GetAwaiter().GetResult();
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-        _httpClient.BaseAddress = new Uri("https://graph.microsoft.com/v1.0/");
+        var clientSecretCredential = new ClientSecretCredential(
+            tenantId,
+            clientId,
+            clientSecret
+        );
+
+        _graphClient = new GraphServiceClient(clientSecretCredential);
     }
 
-    private async Task<string> GetAccessToken(string tenantId, string clientId, string clientSecret)
-    {
-        using var client = new HttpClient();
-        var tokenEndpoint = $"https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token";
-        
-        var parameters = new List<KeyValuePair<string, string>>
-        {
-            new("client_id", clientId),
-            new("client_secret", clientSecret),
-            new("scope", "https://graph.microsoft.com/.default"),
-            new("grant_type", "client_credentials")
-        };
-
-        var response = await client.PostAsync(tokenEndpoint, new FormUrlEncodedContent(parameters));
-        var json = await response.Content.ReadAsStringAsync();
-        
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        return root.GetProperty("access_token").GetString();
-    }
-
-    // To zawsze działa - odpowiednik GetRoomLists()
+    // Odpowiednik GetRoomLists() - zgodnie z dokumentacją
     public async Task<List<Room>> GetRoomListsAsync()
     {
         try
         {
-            var response = await _httpClient.GetAsync("places?$filter=isRoom eq true");
-            response.EnsureSuccessStatusCode();
-            
-            var json = await response.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            var value = root.GetProperty("value");
-            
-            var rooms = new List<Room>();
-            foreach (var item in value.EnumerateArray())
+            // To jest dokładnie to co w dokumentacji:
+            // var result = await graphClient.Places.GraphRoom.GetAsync();
+            var roomList = await _graphClient.Places
+                .GraphRoom
+                .GetAsync();
+
+            if (roomList?.Value != null)
             {
-                var room = new Room
-                {
-                    Id = item.GetProperty("id").GetString(),
-                    DisplayName = item.GetProperty("displayName").GetString(),
-                    EmailAddress = item.GetProperty("emailAddress").GetString()
-                };
-                rooms.Add(room);
+                return roomList.Value.ToList();
             }
-            
-            return rooms;
+
+            return new List<Room>();
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Błąd: {ex.Message}");
+            Console.WriteLine($"Błąd pobierania listy pokoi: {ex.Message}");
+            throw;
+        }
+    }
+
+    // Jeśli chcesz pobrać room lists (grupy pokoi)
+    public async Task<List<RoomList>> GetRoomListsGroupsAsync()
+    {
+        try
+        {
+            // var result = await graphClient.Places.GraphRoomList.GetAsync();
+            var roomLists = await _graphClient.Places
+                .GraphRoomList
+                .GetAsync();
+
+            if (roomLists?.Value != null)
+            {
+                return roomLists.Value.ToList();
+            }
+
+            return new List<RoomList>();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd pobierania list pokoi: {ex.Message}");
+            throw;
+        }
+    }
+
+    // Jeśli chcesz pobrać workspace (jeśli masz)
+    public async Task<List<Workspace>> GetWorkspacesAsync()
+    {
+        try
+        {
+            // var result = await graphClient.Places.GraphWorkspace.GetAsync();
+            var workspaces = await _graphClient.Places
+                .GraphWorkspace
+                .GetAsync();
+
+            if (workspaces?.Value != null)
+            {
+                return workspaces.Value.ToList();
+            }
+
+            return new List<Workspace>();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd pobierania workspace: {ex.Message}");
             throw;
         }
     }
