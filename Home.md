@@ -1,74 +1,69 @@
-using System;
-using System.Data;
-using System.Data.SqlClient;
+var wszystkieWiadomosci = new List<Message>();
 
-public class DatabaseHelper
-{
-    private readonly string _connectionString;
-
-    public DatabaseHelper(string connectionString)
+// 1. Pobierz pierwszą stronę z expand (bez filtra daty)
+var initialPage = await _graphClient.Users["jakis_mail"]
+    .Messages
+    .GetAsync(requestConfiguration =>
     {
-        _connectionString = connectionString;
-    }
+        // TYLKO rozszerzenie o event - BEZ filtra daty
+        requestConfiguration.QueryParameters.Expand = new[] { 
+            "microsoft.graph.eventMessage/event" 
+        };
+        
+        // Opcjonalnie: sortowanie od najnowszych
+        requestConfiguration.QueryParameters.Orderby = new[] { 
+            "receivedDateTime desc" 
+        };
+        
+        // Opcjonalnie: ile na stronę (max 1000)
+        requestConfiguration.QueryParameters.Top = 100;
+    });
 
-    /// <summary>
-    /// Wykonuje procedurę składowaną z przekazanym DataTable jako parametrem.
-    /// </summary>
-    /// <param name="dataTable">DataTable z danymi do przekazania</param>
-    /// <param name="storedProcedureName">Nazwa procedury składowanej</param>
-    /// <param name="parameterName">Nazwa parametru w procedurze (domyślnie '@dataTable')</param>
-    public void ExecuteStoredProcedureWithDataTable(
-        DataTable dataTable, 
-        string storedProcedureName, 
-        string parameterName = "@dataTable")
-    {
-        if (dataTable == null)
-            throw new ArgumentNullException(nameof(dataTable), "DataTable nie może być null.");
-
-        if (string.IsNullOrWhiteSpace(storedProcedureName))
-            throw new ArgumentException("Nazwa procedury nie może być pusta.", nameof(storedProcedureName));
-
-        using (var connection = new SqlConnection(_connectionString))
+// 2. Utwórz PageIterator
+var pageIterator = PageIterator<Message, MessageCollectionResponse>
+    .CreatePageIterator(
+        _graphClient,
+        initialPage,
+        (message) =>
         {
-            connection.Open();
+            // Dodaj do listy
+            wszystkieWiadomosci.Add(message);
             
-            // Rozpoczęcie transakcji
-            using (var transaction = connection.BeginTransaction())
+            // Sprawdź, czy to EventMessage (JAKIKOLWIEK typ)
+            if (message is EventMessage eventMsg)
             {
-                try
+                // Masz dostęp do eventu
+                var ev = eventMsg.Event;
+                
+                if (ev != null)
                 {
-                    using (var command = new SqlCommand(storedProcedureName, connection, transaction))
-                    {
-                        command.CommandType = CommandType.StoredProcedure;
-
-                        // Dodanie parametru z DataTable
-                        var parameter = command.Parameters.AddWithValue(parameterName, dataTable);
-                        parameter.SqlDbType = SqlDbType.Structured; // WAŻNE: dla TVP (Table-Valued Parameter)
-
-                        // Wykonanie procedury (nic nie zwraca)
-                        command.ExecuteNonQuery();
-                    }
-
-                    // Zatwierdzenie transakcji
-                    transaction.Commit();
+                    Console.WriteLine($"[EVENT] {message.Subject}");
+                    Console.WriteLine($"  Typ: {eventMsg.GetType().Name}");
+                    Console.WriteLine($"  Event ID: {ev.Id}");
+                    Console.WriteLine($"  Start: {ev.Start?.DateTime}");
+                    Console.WriteLine($"  Organizator: {ev.Organizer?.EmailAddress?.Name}");
                 }
-                catch (Exception ex)
+                else
                 {
-                    // Wycofanie transakcji w razie błędu
-                    try
-                    {
-                        transaction.Rollback();
-                    }
-                    catch (Exception rollbackEx)
-                    {
-                        // Logowanie błędu rollback (opcjonalnie)
-                        Console.WriteLine($"Błąd podczas rollback: {rollbackEx.Message}");
-                    }
-
-                    // Rzucenie wyjątku dalej z oryginalnym błędem
-                    throw new Exception($"Błąd podczas wykonywania procedury '{storedProcedureName}': {ex.Message}", ex);
+                    Console.WriteLine($"[EVENT BEZ EVENTU?] {message.Subject}");
                 }
             }
+            else
+            {
+                // Zwykła wiadomość
+                Console.WriteLine($"[ZWYKŁA] {message.Subject}");
+            }
+            
+            return true; // kontynuuj pobieranie
         }
-    }
-}
+    );
+
+// 3. Wykonaj iterację - pobierze WSZYSTKIE strony
+await pageIterator.IterateAsync();
+
+// 4. Podsumowanie
+Console.WriteLine($"\nPobrano {wszystkieWiadomosci.Count} wiadomości");
+
+// Policz eventMessages
+var eventMessages = wszystkieWiadomosci.OfType<EventMessage>().ToList();
+Console.WriteLine($"W tym {eventMessages.Count} wiadomości związanych z wydarzeniami");
